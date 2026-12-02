@@ -32,6 +32,9 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Kod kontrolu
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+
       - name: Sabit imza anahtarini yerlestir
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
