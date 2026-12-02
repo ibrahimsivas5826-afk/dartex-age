@@ -32,7 +32,18 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build apk --release
+      - name: Sabit imza anahtarini yerlestir
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 gizli anahtari eklenmemis. Guncelleme ile kurulabilmesi icin gerekli."
+            exit 1
+          fi
+          mkdir -p ~/.android
+          echo "$KS" | base64 -d > ~/.android/debug.keystore
+
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=0.3.${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:
