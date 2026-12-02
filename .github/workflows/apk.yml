@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,3 +38,11 @@ jobs:
         with:
           name: ilk-nesil-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Sabit indirme baglantisina koy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk ilk-nesil.apk
+          gh release delete son-surum -y --cleanup-tag || true
+          gh release create son-surum ilk-nesil.apk --title "İlk Nesil - son sürüm" --notes "Otomatik derlenen son APK" --latest
