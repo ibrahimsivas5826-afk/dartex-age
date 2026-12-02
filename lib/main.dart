@@ -50,7 +50,8 @@ class MenuPage extends StatelessWidget {
             'AMAÇ: Karşı kabilenin Ocağını yık.\n\n'
             '• Haritayı parmağınla kaydır, iki parmakla yakınlaştır.\n'
             '• Bir insana veya binaya dokun: seçilir.\n'
-            '• Soldaki "seç kutusu" düğmesini açarsan, sürükleyerek birden çok birim seçersin.\n'
+            '• Soldaki "Askerler", "Köylüler" ve "Hepsi" düğmeleri o birimlerin tamamını seçer. Sonra haritada bir yere dokun: hepsi oraya gider. Düşmana dokun: hepsi saldırır. Ağaca veya madene dokun: köylüler toplamaya başlar.\n'
+            '• "Kutu seç" düğmesini açarsan parmağını sürükleyerek bir bölgedeki birimleri seçersin.\n'
             '• Seçili insanla ağaca, çalıya, taşa veya sarı parlayan altın damarına dokun: toplamaya başlar.\n'
             '• Altın; Okçu üretmek ve Bakır Çağına geçmek için gerekir.\n'
             '• Boş yere dokun: seçili birimler oraya yürür.\n'
@@ -445,24 +446,33 @@ class _GamePageState extends State<GamePage>
     _toast('Boşta insan yok');
   }
 
-  void _selectArmy() {
+  void _selectWhere(bool Function(Unit u) test, String what) {
     final ids = <int>[];
     for (final e in game.ents.values) {
-      if (e is Unit &&
-          !e.dead &&
-          e.team == Team.player &&
-          e.kind != UnitKind.villager) {
+      if (e is Unit && !e.dead && e.team == Team.player && test(e)) {
         ids.add(e.id);
       }
     }
     if (ids.isEmpty) {
-      _toast('Henüz askerin yok');
+      _toast('Hiç $what yok');
       return;
     }
-    sel
-      ..clear()
-      ..addAll(ids);
+    setState(() {
+      sel
+        ..clear()
+        ..addAll(ids);
+      placing = null;
+    });
+    _toast('${ids.length} $what seçildi. Gitmeleri için haritaya dokun');
   }
+
+  void _selectArmy() =>
+      _selectWhere((u) => u.kind != UnitKind.villager, 'asker');
+
+  void _selectVillagers() =>
+      _selectWhere((u) => u.kind == UnitKind.villager, 'köylü');
+
+  void _selectEveryone() => _selectWhere((u) => true, 'birim');
 
   void _startPlacing(BuildKind k) {
     final err = game.costError(Team.player, k);
@@ -548,16 +558,29 @@ class _GamePageState extends State<GamePage>
     );
   }
 
-  Widget _roundBtn(Widget icon, VoidCallback onTap, {bool active = false}) {
+  Widget _sideBtn(IconData icon, String label, VoidCallback onTap,
+      {bool active = false}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 4, right: 4),
       child: Material(
         color: active ? const Color(0xFFB8862B) : const Color(0xB3000000),
-        shape: const CircleBorder(),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          customBorder: const CircleBorder(),
+          borderRadius: BorderRadius.circular(8),
           onTap: onTap,
-          child: SizedBox(width: 36, height: 36, child: Center(child: icon)),
+          child: SizedBox(
+            width: 58,
+            height: 40,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18),
+                Text(label,
+                    maxLines: 1,
+                    style: const TextStyle(fontSize: 10, height: 1.1)),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -840,32 +863,41 @@ class _GamePageState extends State<GamePage>
                       Positioned(
                         left: 4,
                         top: 42,
-                        child: Column(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _roundBtn(
-                              const Icon(Icons.highlight_alt, size: 20),
-                              () => setState(() => selectMode = !selectMode),
-                              active: selectMode,
+                            Column(
+                              children: [
+                                _sideBtn(Icons.shield, 'Askerler', _selectArmy),
+                                _sideBtn(Icons.agriculture, 'Köylüler',
+                                    _selectVillagers),
+                                _sideBtn(Icons.groups, 'Hepsi', _selectEveryone),
+                                _sideBtn(Icons.person_search, 'Boştaki',
+                                    _selectIdleVillager),
+                                _sideBtn(
+                                  Icons.highlight_alt,
+                                  'Kutu seç',
+                                  () => setState(() => selectMode = !selectMode),
+                                  active: selectMode,
+                                ),
+                              ],
                             ),
-                            _roundBtn(
-                              Text('${speed}x',
-                                  style: const TextStyle(
-                                      fontSize: 13, fontWeight: FontWeight.bold)),
-                              () => setState(() => speed = speed == 1 ? 2 : 1),
-                              active: speed == 2,
+                            Column(
+                              children: [
+                                _sideBtn(Icons.speed, 'Hız ${speed}x',
+                                    () => setState(() => speed = speed == 1 ? 2 : 1),
+                                    active: speed == 2),
+                                _sideBtn(paused ? Icons.play_arrow : Icons.pause,
+                                    paused ? 'Devam' : 'Durdur',
+                                    () => setState(() => paused = !paused),
+                                    active: paused),
+                                _sideBtn(Icons.home, 'Ocak', () {
+                                  setState(_centerOnHome);
+                                }),
+                                _sideBtn(Icons.close, 'Bırak',
+                                    () => setState(sel.clear)),
+                              ],
                             ),
-                            _roundBtn(
-                              Icon(paused ? Icons.play_arrow : Icons.pause, size: 20),
-                              () => setState(() => paused = !paused),
-                              active: paused,
-                            ),
-                            _roundBtn(const Icon(Icons.person_search, size: 20),
-                                _selectIdleVillager),
-                            _roundBtn(
-                                const Icon(Icons.shield, size: 20), _selectArmy),
-                            _roundBtn(const Icon(Icons.home, size: 20), () {
-                              setState(_centerOnHome);
-                            }),
                           ],
                         ),
                       ),
