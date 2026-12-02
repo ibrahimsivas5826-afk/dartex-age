@@ -51,7 +51,8 @@ class MenuPage extends StatelessWidget {
             '• Haritayı parmağınla kaydır, iki parmakla yakınlaştır.\n'
             '• Bir insana veya binaya dokun: seçilir.\n'
             '• Soldaki "seç kutusu" düğmesini açarsan, sürükleyerek birden çok birim seçersin.\n'
-            '• Seçili insanla ağaca, çalıya veya taşa dokun: toplamaya başlar.\n'
+            '• Seçili insanla ağaca, çalıya, taşa veya sarı parlayan altın damarına dokun: toplamaya başlar.\n'
+            '• Altın; Okçu üretmek ve Bakır Çağına geçmek için gerekir.\n'
             '• Boş yere dokun: seçili birimler oraya yürür.\n'
             '• Düşmana dokun: seçili birimler saldırır.\n'
             '• Ocak\'a dokun: yeni insan üret veya çağ atla.\n'
@@ -495,8 +496,9 @@ class _GamePageState extends State<GamePage>
 
   // ------------------------------------------------------------ arayüz
 
-  String _costStr({int food = 0, int wood = 0, int stone = 0}) {
+  String _costStr({int food = 0, int wood = 0, int stone = 0, int gold = 0}) {
     final p = <String>[];
+    if (gold > 0) p.add('$gold🪙');
     if (food > 0) p.add('$food🍖');
     if (wood > 0) p.add('$wood🪵');
     if (stone > 0) p.add('$stone🪨');
@@ -584,6 +586,7 @@ class _GamePageState extends State<GamePage>
           chip('🍖 ${f.food.floor()}'),
           chip('🪵 ${f.wood.floor()}'),
           chip('🪨 ${f.stone.floor()}'),
+          chip('🪙 ${f.gold.floor()}'),
           chip('👥 ${f.pop}/${f.popCap}'),
           Expanded(
             child: Text(
@@ -645,8 +648,8 @@ class _GamePageState extends State<GamePage>
         }));
         if (f.age < 3) {
           final n = f.age + 1;
-          acts.add(_act('Çağ Atla', _costStr(food: ageFood[n], wood: ageWood[n], stone: ageStone[n]),
-              f.food >= ageFood[n] && f.wood >= ageWood[n] && f.stone >= ageStone[n], () {
+          acts.add(_act('Çağ Atla', _costStr(food: ageFood[n], wood: ageWood[n], stone: ageStone[n], gold: ageGold[n]),
+              f.food >= ageFood[n] && f.wood >= ageWood[n] && f.stone >= ageStone[n] && f.gold >= ageGold[n], () {
             final e = game.ageUp(Team.player, b);
             if (e != null) {
               _toast(e);
@@ -659,8 +662,8 @@ class _GamePageState extends State<GamePage>
         for (final k in [UnitKind.spearman, UnitKind.archer]) {
           final st = unitStats[k]!;
           final ageOk = f.age >= st.minAge;
-          acts.add(_act(st.name, ageOk ? _costStr(food: st.food, wood: st.wood) : 'Çağ ${st.minAge}',
-              ageOk && f.food >= st.food && f.wood >= st.wood, () {
+          acts.add(_act(st.name, ageOk ? _costStr(food: st.food, wood: st.wood, gold: st.gold) : 'Çağ ${st.minAge}',
+              ageOk && f.food >= st.food && f.wood >= st.wood && f.gold >= st.gold, () {
             final e = game.train(Team.player, b, k);
             if (e != null) _toast(e);
           }));

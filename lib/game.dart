@@ -2,7 +2,7 @@ import 'dart:math';
 
 enum Team { player, enemy, nature }
 
-enum ResType { food, wood, stone }
+enum ResType { food, wood, stone, gold }
 
 enum UnitKind { villager, spearman, archer }
 
@@ -56,22 +56,24 @@ const List<String> ageNames = [
 ];
 const List<int> ageFood = [0, 0, 200, 400];
 const List<int> ageWood = [0, 0, 100, 250];
-const List<int> ageStone = [0, 0, 0, 150];
+const List<int> ageStone = [0, 0, 0, 100];
+const List<int> ageGold = [0, 0, 0, 100];
 
 class UnitStats {
   final String name;
   final double hp, speed, attack, range, cooldown, trainTime, radius;
-  final int food, wood, minAge;
+  final int food, wood, minAge, gold;
   const UnitStats(this.name, this.hp, this.speed, this.attack, this.range,
       this.cooldown, this.trainTime, this.radius, this.food, this.wood,
-      this.minAge);
+      this.minAge,
+      [this.gold = 0]);
 }
 
 const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.villager: UnitStats('İnsan', 45, 70, 3, 20, 1.2, 9, 11, 50, 0, 1),
   UnitKind.spearman:
       UnitStats('Mızraklı', 75, 78, 9, 22, 1.0, 12, 12, 40, 25, 1),
-  UnitKind.archer: UnitStats('Okçu', 50, 76, 7, 150, 1.4, 12, 11, 35, 40, 2),
+  UnitKind.archer: UnitStats('Okçu', 50, 76, 7, 150, 1.4, 12, 11, 35, 25, 2, 20),
 };
 
 class BuildStats {
@@ -156,6 +158,7 @@ class ResNode extends Entity {
 
 class Faction {
   double food, wood, stone;
+  double gold = 0;
   int age = 1;
   int pop = 0;
   int popCap = 0;
@@ -284,6 +287,10 @@ class Game {
       final p = _randomFarPoint();
       _cluster(ResType.food, p.x, p.y, 5 + rng.nextInt(3), 70);
     }
+    for (var i = 0; i < 6; i++) {
+      final p = _randomFarPoint();
+      _cluster(ResType.gold, p.x, p.y, 3 + rng.nextInt(3), 50);
+    }
   }
 
   Point<double> _randomFarPoint() {
@@ -304,6 +311,7 @@ class Game {
     _cluster(ResType.wood, fx(280), fy(1950), 12, 90);
     _cluster(ResType.wood, fx(560), fy(2400), 10, 80);
     _cluster(ResType.stone, fx(700), fy(2300), 5, 50);
+    _cluster(ResType.gold, fx(760), fy(1860), 4, 40);
   }
 
   void _cluster(ResType t, double cx, double cy, int n, double spread) {
@@ -313,7 +321,9 @@ class Game {
       final x = (cx + cos(a) * r).clamp(40.0, worldW - 40).toDouble();
       final y = (cy + sin(a) * r).clamp(40.0, worldH - 40).toDouble();
       if (_resBlocked(x, y)) continue;
-      final amt = t == ResType.wood ? 120.0 : (t == ResType.food ? 110.0 : 250.0);
+      final amt = t == ResType.wood
+          ? 120.0
+          : (t == ResType.food ? 110.0 : (t == ResType.gold ? 200.0 : 250.0));
       addRes(t, x, y, amt);
     }
   }
@@ -351,7 +361,7 @@ class Game {
   }
 
   ResNode addRes(ResType t, double x, double y, double amount) {
-    final r = t == ResType.wood ? 14.0 : (t == ResType.food ? 12.0 : 15.0);
+    final r = t == ResType.wood ? 14.0 : (t == ResType.food ? 12.0 : 14.0);
     final n = ResNode(_nextId++, x, y, t, amount, r);
     ents[n.id] = n;
     return n;
@@ -470,6 +480,7 @@ class Game {
       ResType.food: 0,
       ResType.wood: 0,
       ResType.stone: 0,
+      ResType.gold: 0,
     };
     for (final e in ents.values) {
       if (e is Unit &&
@@ -481,6 +492,7 @@ class Game {
       }
     }
     if (c[ResType.food]! <= c[ResType.wood]!) return ResType.food;
+    if (c[ResType.gold]! < 2 && c[ResType.wood]! >= 3) return ResType.gold;
     if (c[ResType.stone]! < 2 && c[ResType.wood]! >= 4) return ResType.stone;
     return ResType.wood;
   }
@@ -540,10 +552,12 @@ class Game {
     if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
     if (f.food < s.food) return 'Yeterli yiyecek yok';
     if (f.wood < s.wood) return 'Yeterli odun yok';
+    if (f.gold < s.gold) return 'Yeterli altın yok';
     if (f.pop >= f.popCap) return 'Nüfus dolu, Kulübe yap';
     if (b.queue.length >= 5) return 'Kuyruk dolu';
     f.food -= s.food;
     f.wood -= s.wood;
+    f.gold -= s.gold;
     f.pop++;
     b.queue.add(Job(k, false, s.trainTime * f.trainMul));
     return null;
@@ -560,6 +574,8 @@ class Game {
     if (f.food < ageFood[n]) return 'Yeterli yiyecek yok';
     if (f.wood < ageWood[n]) return 'Yeterli odun yok';
     if (f.stone < ageStone[n]) return 'Yeterli taş yok';
+    if (f.gold < ageGold[n]) return 'Yeterli altın yok';
+    f.gold -= ageGold[n];
     f.food -= ageFood[n];
     f.wood -= ageWood[n];
     f.stone -= ageStone[n];
@@ -888,7 +904,9 @@ class Game {
     }
     u.working = true;
     if ((r.x - u.x).abs() > 1) u.face = r.x > u.x ? 1 : -1;
-    final rate = (t == ResType.stone ? 1.0 : (t == ResType.food ? 1.2 : 1.3)) *
+    final rate = (t == ResType.stone
+            ? 1.0
+            : (t == ResType.gold ? 0.9 : (t == ResType.food ? 1.2 : 1.3))) *
         fac[u.team]!.gatherMul;
     final amt = min(_amountOf(r), rate * dt);
     _take(r, amt);
@@ -918,18 +936,28 @@ class Game {
     if (_moveToward(u, d.x, d.y, dt, d.radius + u.radius + 2)) {
       final f = fac[u.team]!;
       if (u.team == Team.player && u.cargo >= 1) {
-        final c = u.cargoType == ResType.food
-            ? 0xFFFF8A80
-            : (u.cargoType == ResType.wood ? 0xFFD7B98E : 0xFFE0E0E0);
-        final ic = u.cargoType == ResType.food
-            ? '🍖'
-            : (u.cargoType == ResType.wood ? '🪵' : '🪨');
+        const cols = {
+          ResType.food: 0xFFFF8A80,
+          ResType.wood: 0xFFD7B98E,
+          ResType.stone: 0xFFE0E0E0,
+          ResType.gold: 0xFFFFD54F,
+        };
+        const icons = {
+          ResType.food: '🍖',
+          ResType.wood: '🪵',
+          ResType.stone: '🪨',
+          ResType.gold: '🪙',
+        };
+        final c = cols[u.cargoType]!;
+        final ic = icons[u.cargoType]!;
         floats.add(FloatText(d.x, d.y - d.radius, '+${u.cargo.floor()} $ic', c));
       }
       if (u.cargoType == ResType.food) {
         f.food += u.cargo;
       } else if (u.cargoType == ResType.wood) {
         f.wood += u.cargo;
+      } else if (u.cargoType == ResType.gold) {
+        f.gold += u.cargo;
       } else {
         f.stone += u.cargo;
       }

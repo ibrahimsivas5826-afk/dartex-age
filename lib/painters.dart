@@ -132,11 +132,13 @@ class WorldPainter extends CustomPainter {
       _drawBuilding(canvas, b);
     }
     for (final r in res) {
-      if (r.type == ResType.stone) _drawStone(canvas, r);
+      if (r.type == ResType.stone || r.type == ResType.gold) {
+        _drawStone(canvas, r);
+      }
     }
 
     final draw = <Entity>[
-      ...res.where((r) => r.type != ResType.stone),
+      ...res.where((r) => r.type == ResType.wood || r.type == ResType.food),
       ...blds.where((b) => b.kind != BuildKind.farm),
       ...units,
     ];
@@ -332,13 +334,30 @@ class WorldPainter extends CustomPainter {
       }
     }
     path.close();
-    c.drawPath(path, _p(const Color(0xFF7E7E7E)));
+    final gold = r.type == ResType.gold;
+    c.drawPath(path, _p(gold ? const Color(0xFF8A7A52) : const Color(0xFF7E7E7E)));
     c.save();
     c.clipPath(path);
     c.drawCircle(Offset(r.x - rad * 0.35, r.y - rad * 0.45), rad * 0.7,
-        _p(const Color(0xFFA8A8A8)));
+        _p(gold ? const Color(0xFFB5A26E) : const Color(0xFFA8A8A8)));
+    if (gold) {
+      final rr = Random(r.id * 7);
+      for (var i = 0; i < 6; i++) {
+        final o = Offset(r.x + (rr.nextDouble() - 0.5) * rad * 1.5,
+            r.y + (rr.nextDouble() - 0.5) * rad);
+        c.drawCircle(o, 1.6 + rr.nextDouble() * 1.8, _p(const Color(0xFFFFC928)));
+      }
+    }
     c.restore();
     c.drawPath(path, _stroke(const Color(0xFF4A4A4A), 1.2));
+    if (gold) {
+      final tw = (sin(t * 3 + r.id) + 1) / 2;
+      final sp = Offset(r.x + rad * 0.3, r.y - rad * 0.4);
+      final a = (tw * 230).round();
+      final st = _stroke(Color.fromARGB(a, 255, 250, 200), 1.2);
+      c.drawLine(sp - const Offset(4, 0), sp + const Offset(4, 0), st);
+      c.drawLine(sp - const Offset(0, 4), sp + const Offset(0, 4), st);
+    }
   }
 
   // ---------------------------------------------------------------- binalar
@@ -616,7 +635,9 @@ class WorldPainter extends CustomPainter {
     if (u.cargo > 0) {
       final cc = u.cargoType == ResType.food
           ? const Color(0xFFC62828)
-          : (u.cargoType == ResType.wood ? const Color(0xFF8D6E63) : const Color(0xFF9E9E9E));
+          : (u.cargoType == ResType.wood
+              ? const Color(0xFF8D6E63)
+              : (u.cargoType == ResType.gold ? const Color(0xFFFFC928) : const Color(0xFF9E9E9E)));
       c.drawRRect(
           RRect.fromRectAndRadius(Rect.fromLTWH(-10, -7 + bob, 6, 9), const Radius.circular(2)),
           _p(cc));
@@ -666,7 +687,7 @@ class WorldPainter extends CustomPainter {
           _hammer(c, hand, a);
         } else if (u.cargoType == ResType.wood) {
           _axe(c, hand, a);
-        } else if (u.cargoType == ResType.stone) {
+        } else if (u.cargoType == ResType.stone || u.cargoType == ResType.gold) {
           _pick(c, hand, a);
         } else {
           c.drawOval(Rect.fromCenter(center: hand + const Offset(1, 2), width: 7, height: 5),
@@ -771,7 +792,9 @@ class MiniPainter extends CustomPainter {
       if (e is ResNode) {
         final col = e.type == ResType.wood
             ? const Color(0xFF2E5E2E)
-            : (e.type == ResType.food ? const Color(0xFFE57373) : const Color(0xFFBDBDBD));
+            : (e.type == ResType.food
+                ? const Color(0xFFE57373)
+                : (e.type == ResType.gold ? const Color(0xFFFFD54F) : const Color(0xFFBDBDBD)));
         canvas.drawRect(Rect.fromCenter(center: o, width: 1.6, height: 1.6),
             Paint()..color = col);
       } else if (e is Building) {
