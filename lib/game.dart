@@ -1,0 +1,965 @@
+import 'dart:math';
+
+enum Team { player, enemy, nature }
+
+enum ResType { food, wood, stone }
+
+enum UnitKind { villager, spearman, archer }
+
+enum BuildKind { hearth, hut, storage, tent, farm, tower }
+
+enum UState { idle, move, gather, returning, build, attack, attackMove }
+
+const double worldW = 2600;
+const double worldH = 2600;
+const double cargoCap = 12;
+const double homeX = 450;
+const double homeY = 2150;
+
+const List<String> ageNames = [
+  '',
+  'Av ve Toplayıcılık Çağı',
+  'Tarım Çağı',
+  'Bakır Çağı',
+];
+const List<int> ageFood = [0, 0, 200, 400];
+const List<int> ageWood = [0, 0, 100, 250];
+const List<int> ageStone = [0, 0, 0, 150];
+
+class UnitStats {
+  final String name;
+  final double hp, speed, attack, range, cooldown, trainTime, radius;
+  final int food, wood, minAge;
+  const UnitStats(this.name, this.hp, this.speed, this.attack, this.range,
+      this.cooldown, this.trainTime, this.radius, this.food, this.wood,
+      this.minAge);
+}
+
+const Map<UnitKind, UnitStats> unitStats = {
+  UnitKind.villager: UnitStats('İnsan', 45, 70, 3, 20, 1.2, 9, 11, 50, 0, 1),
+  UnitKind.spearman:
+      UnitStats('Mızraklı', 75, 78, 9, 22, 1.0, 12, 12, 40, 25, 1),
+  UnitKind.archer: UnitStats('Okçu', 50, 76, 7, 150, 1.4, 12, 11, 35, 40, 2),
+};
+
+class BuildStats {
+  final String name;
+  final double size, hp, buildTime;
+  final int wood, stone, minAge, pop;
+  const BuildStats(this.name, this.size, this.hp, this.buildTime, this.wood,
+      this.stone, this.minAge, this.pop);
+}
+
+const Map<BuildKind, BuildStats> buildStats = {
+  BuildKind.hearth: BuildStats('Ocak', 70, 700, 30, 0, 0, 1, 5),
+  BuildKind.hut: BuildStats('Kulübe', 40, 160, 14, 30, 0, 1, 5),
+  BuildKind.storage: BuildStats('Depo', 44, 220, 16, 40, 0, 1, 0),
+  BuildKind.tent: BuildStats('Savaş Çadırı', 54, 350, 25, 120, 0, 1, 0),
+  BuildKind.farm: BuildStats('Tarla', 50, 120, 12, 60, 0, 2, 0),
+  BuildKind.tower: BuildStats('Gözcü Kulesi', 40, 450, 30, 80, 80, 3, 0),
+};
+
+class Entity {
+  final int id;
+  final Team team;
+  double x, y, hp, maxHp, radius;
+  Entity(this.id, this.team, this.x, this.y, this.hp, this.radius)
+      : maxHp = hp;
+  bool get dead => hp <= 0;
+}
+
+class Unit extends Entity {
+  final UnitKind kind;
+  UState state = UState.idle;
+  int targetId = -1;
+  double destX = 0, destY = 0;
+  bool hasDest = false;
+  ResType cargoType = ResType.food;
+  double cargo = 0;
+  double cooldown = 0;
+  double scan = 0;
+  String? name;
+  Unit(int id, Team team, this.kind, double x, double y, double hp,
+      double radius)
+      : super(id, team, x, y, hp, radius);
+}
+
+class Job {
+  final UnitKind? unit;
+  final bool ageUp;
+  double left;
+  final double total;
+  Job(this.unit, this.ageUp, double t)
+      : left = t,
+        total = t;
+}
+
+class Building extends Entity {
+  final BuildKind kind;
+  bool built;
+  double progress = 0;
+  double amount = 0;
+  double cooldown = 0;
+  final List<Job> queue = [];
+  Building(int id, Team team, this.kind, double x, double y, double hp,
+      double radius, this.built)
+      : super(id, team, x, y, hp, radius);
+}
+
+class ResNode extends Entity {
+  final ResType type;
+  double amount;
+  ResNode(int id, double x, double y, this.type, this.amount, double radius)
+      : super(id, Team.nature, x, y, 1, radius);
+  @override
+  bool get dead => amount <= 0;
+}
+
+class Faction {
+  double food, wood, stone;
+  int age = 1;
+  int pop = 0;
+  int popCap = 0;
+  Faction(this.food, this.wood, this.stone);
+}
+
+class Proj {
+  final double x1, y1, x2, y2;
+  double life;
+  Proj(this.x1, this.y1, this.x2, this.y2, this.life);
+}
+
+class Game {
+  final Random rng;
+  int _nextId = 1;
+  final Map<int, Entity> ents = {};
+  final Map<Team, Faction> fac = {};
+  final List<Proj> projs = [];
+  double time = 0;
+  Team? winner;
+  String message = '';
+  double messageTimer = 0;
+  double _botTimer = 0;
+  int _botWave = 6;
+
+  Game(int seed) : rng = Random(seed) {
+    _setup();
+  }
+
+  Faction get me => fac[Team.player]!;
+
+  void say(String m) {
+    message = m;
+    messageTimer = 2.6;
+  }
+
+  // ------------------------------------------------------------ kurulum
+
+  void _setup() {
+    fac[Team.player] = Faction(200, 150, 0);
+    fac[Team.enemy] = Faction(220, 170, 0);
+    const ex = worldW - homeX;
+    const ey = worldH - homeY;
+    addBuilding(Team.player, BuildKind.hearth, homeX, homeY, built: true);
+    addBuilding(Team.enemy, BuildKind.hearth, ex, ey, built: true);
+    addUnit(Team.player, UnitKind.villager, homeX - 40, homeY + 75,
+        name: 'Adem');
+    addUnit(Team.player, UnitKind.villager, homeX + 40, homeY + 75,
+        name: 'Havva');
+    for (var i = 0; i < 3; i++) {
+      addUnit(Team.enemy, UnitKind.villager, ex - 50 + i * 50, ey - 75);
+    }
+    _baseClusters(false);
+    _baseClusters(true);
+    for (var i = 0; i < 22; i++) {
+      final p = _randomFarPoint();
+      _cluster(ResType.wood, p.x, p.y, 8 + rng.nextInt(7), 100);
+    }
+    for (var i = 0; i < 6; i++) {
+      final p = _randomFarPoint();
+      _cluster(ResType.stone, p.x, p.y, 4 + rng.nextInt(3), 60);
+    }
+    for (var i = 0; i < 7; i++) {
+      final p = _randomFarPoint();
+      _cluster(ResType.food, p.x, p.y, 5 + rng.nextInt(3), 70);
+    }
+  }
+
+  Point<double> _randomFarPoint() {
+    while (true) {
+      final x = 150 + rng.nextDouble() * (worldW - 300);
+      final y = 150 + rng.nextDouble() * (worldH - 300);
+      if (_d(x, y, homeX, homeY) < 420) continue;
+      if (_d(x, y, worldW - homeX, worldH - homeY) < 420) continue;
+      return Point<double>(x, y);
+    }
+  }
+
+  void _baseClusters(bool mirror) {
+    double fx(double v) => mirror ? worldW - v : v;
+    double fy(double v) => mirror ? worldH - v : v;
+    _cluster(ResType.food, fx(640), fy(2030), 7, 60);
+    _cluster(ResType.food, fx(250), fy(2350), 5, 50);
+    _cluster(ResType.wood, fx(280), fy(1950), 12, 90);
+    _cluster(ResType.wood, fx(560), fy(2400), 10, 80);
+    _cluster(ResType.stone, fx(700), fy(2300), 5, 50);
+  }
+
+  void _cluster(ResType t, double cx, double cy, int n, double spread) {
+    for (var i = 0; i < n; i++) {
+      final a = rng.nextDouble() * 2 * pi;
+      final r = rng.nextDouble() * spread;
+      final x = (cx + cos(a) * r).clamp(40.0, worldW - 40).toDouble();
+      final y = (cy + sin(a) * r).clamp(40.0, worldH - 40).toDouble();
+      if (_resBlocked(x, y)) continue;
+      final amt = t == ResType.wood ? 120.0 : (t == ResType.food ? 110.0 : 250.0);
+      addRes(t, x, y, amt);
+    }
+  }
+
+  bool _resBlocked(double x, double y) {
+    for (final e in ents.values) {
+      if (e is Building || e is ResNode) {
+        final pad = e is Building ? 36.0 : 16.0;
+        if (_d(x, y, e.x, e.y) < e.radius + pad) return true;
+      }
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------ yaratma
+
+  Unit addUnit(Team team, UnitKind kind, double x, double y, {String? name}) {
+    final s = unitStats[kind]!;
+    final hero = name != null;
+    final u = Unit(_nextId++, team, kind, x, y, hero ? s.hp * 1.5 : s.hp,
+        s.radius);
+    u.name = name;
+    ents[u.id] = u;
+    return u;
+  }
+
+  Building addBuilding(Team team, BuildKind kind, double x, double y,
+      {bool built = false}) {
+    final s = buildStats[kind]!;
+    final b = Building(_nextId++, team, kind, x, y, s.hp, s.size / 2, built);
+    if (!built) b.hp = max(1.0, s.hp * 0.1);
+    if (built) b.progress = 1;
+    ents[b.id] = b;
+    return b;
+  }
+
+  ResNode addRes(ResType t, double x, double y, double amount) {
+    final r = t == ResType.wood ? 14.0 : (t == ResType.food ? 12.0 : 15.0);
+    final n = ResNode(_nextId++, x, y, t, amount, r);
+    ents[n.id] = n;
+    return n;
+  }
+
+  Building? findBuilding(Team t, BuildKind k) {
+    for (final e in ents.values) {
+      if (e is Building && e.team == t && e.kind == k && !e.dead) return e;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ yardımcılar
+
+  double _d(double ax, double ay, double bx, double by) {
+    final dx = ax - bx, dy = ay - by;
+    return sqrt(dx * dx + dy * dy);
+  }
+
+  double _dist(Entity a, Entity b) => _d(a.x, a.y, b.x, b.y);
+
+  ResType? resTypeOf(Entity e) {
+    if (e is ResNode) return e.amount > 0 ? e.type : null;
+    if (e is Building &&
+        e.kind == BuildKind.farm &&
+        e.built &&
+        e.amount > 0) {
+      return ResType.food;
+    }
+    return null;
+  }
+
+  double _amountOf(Entity e) {
+    if (e is ResNode) return e.amount;
+    if (e is Building) return e.amount;
+    return 0;
+  }
+
+  void _take(Entity e, double a) {
+    if (e is ResNode) {
+      e.amount -= a;
+      if (e.amount < 0) e.amount = 0;
+    } else if (e is Building) {
+      e.amount -= a;
+      if (e.amount <= 0) {
+        e.amount = 0;
+        e.hp = 0;
+      }
+    }
+  }
+
+  Entity? _nearestResourceAt(
+      Team team, ResType t, double x, double y, double maxD) {
+    Entity? best;
+    var bd = maxD;
+    for (final e in ents.values) {
+      if (e.dead) continue;
+      if (e is ResNode) {
+        if (e.type != t) continue;
+      } else if (e is Building) {
+        if (e.kind != BuildKind.farm ||
+            !e.built ||
+            e.team != team ||
+            t != ResType.food ||
+            e.amount <= 0) {
+          continue;
+        }
+      } else {
+        continue;
+      }
+      final d = _d(x, y, e.x, e.y);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  Building? _nearestDropoff(Unit u) {
+    Building? best;
+    var bd = 1e9;
+    for (final e in ents.values) {
+      if (e is Building &&
+          !e.dead &&
+          e.built &&
+          e.team == u.team &&
+          (e.kind == BuildKind.hearth || e.kind == BuildKind.storage)) {
+        final d = _dist(u, e);
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+    }
+    return best;
+  }
+
+  Entity? _nearestEnemy(Unit u, double range) {
+    Entity? best;
+    var bd = range;
+    for (final e in ents.values) {
+      if (e.dead || e.team == u.team || e.team == Team.nature) continue;
+      if (e is! Unit && e is! Building) continue;
+      final d = _dist(u, e) - e.radius + (e is Building ? 30 : 0);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  ResType _pickResType(Team team) {
+    final c = <ResType, int>{
+      ResType.food: 0,
+      ResType.wood: 0,
+      ResType.stone: 0,
+    };
+    for (final e in ents.values) {
+      if (e is Unit &&
+          !e.dead &&
+          e.team == team &&
+          e.kind == UnitKind.villager &&
+          (e.state == UState.gather || e.state == UState.returning)) {
+        c[e.cargoType] = c[e.cargoType]! + 1;
+      }
+    }
+    if (c[ResType.food]! <= c[ResType.wood]!) return ResType.food;
+    if (c[ResType.stone]! < 2 && c[ResType.wood]! >= 4) return ResType.stone;
+    return ResType.wood;
+  }
+
+  // ------------------------------------------------------------ emirler
+
+  void orderMove(Unit u, double x, double y) {
+    u.state = UState.move;
+    u.destX = x;
+    u.destY = y;
+    u.hasDest = false;
+    u.targetId = -1;
+  }
+
+  void orderAttackMove(Unit u, double x, double y) {
+    u.state = UState.attackMove;
+    u.destX = x;
+    u.destY = y;
+    u.hasDest = true;
+    u.targetId = -1;
+  }
+
+  void orderAttack(Unit u, Entity t) {
+    u.state = UState.attack;
+    u.targetId = t.id;
+    u.hasDest = false;
+  }
+
+  void orderGather(Unit u, Entity r) {
+    final t = resTypeOf(r);
+    if (t == null) return;
+    if (u.cargoType != t) u.cargo = 0;
+    u.cargoType = t;
+    u.targetId = r.id;
+    u.hasDest = false;
+    u.state = UState.gather;
+  }
+
+  void orderBuild(Unit u, Building b) {
+    u.targetId = b.id;
+    u.hasDest = false;
+    u.state = UState.build;
+  }
+
+  // ------------------------------------------------------------ oyuncu işlemleri
+
+  String? train(Team t, Building b, UnitKind k) {
+    final f = fac[t]!;
+    final s = unitStats[k]!;
+    if (!b.built || b.dead) return 'Bina henüz hazır değil';
+    if (k == UnitKind.villager && b.kind != BuildKind.hearth) {
+      return 'İnsanlar Ocak\'ta üretilir';
+    }
+    if (k != UnitKind.villager && b.kind != BuildKind.tent) {
+      return 'Askerler Savaş Çadırı\'nda üretilir';
+    }
+    if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
+    if (f.food < s.food) return 'Yeterli yiyecek yok';
+    if (f.wood < s.wood) return 'Yeterli odun yok';
+    if (f.pop >= f.popCap) return 'Nüfus dolu, Kulübe yap';
+    if (b.queue.length >= 5) return 'Kuyruk dolu';
+    f.food -= s.food;
+    f.wood -= s.wood;
+    f.pop++;
+    b.queue.add(Job(k, false, s.trainTime));
+    return null;
+  }
+
+  String? ageUp(Team t, Building b) {
+    final f = fac[t]!;
+    if (!b.built) return 'Ocak henüz hazır değil';
+    if (f.age >= 3) return 'Zaten son çağdasın';
+    for (final j in b.queue) {
+      if (j.ageUp) return 'Çağ atlama zaten sürüyor';
+    }
+    final n = f.age + 1;
+    if (f.food < ageFood[n]) return 'Yeterli yiyecek yok';
+    if (f.wood < ageWood[n]) return 'Yeterli odun yok';
+    if (f.stone < ageStone[n]) return 'Yeterli taş yok';
+    f.food -= ageFood[n];
+    f.wood -= ageWood[n];
+    f.stone -= ageStone[n];
+    b.queue.add(Job(null, true, 25));
+    return null;
+  }
+
+  String? spaceError(BuildKind k, double x, double y) {
+    final r = buildStats[k]!.size / 2;
+    if (x < r + 20 || y < r + 20 || x > worldW - r - 20 || y > worldH - r - 20) {
+      return 'Harita dışı';
+    }
+    for (final e in ents.values) {
+      if (e.dead) continue;
+      if (e is Building || e is ResNode) {
+        if (_d(x, y, e.x, e.y) < r + e.radius + 8) return 'Burası dolu';
+      }
+    }
+    return null;
+  }
+
+  String? costError(Team t, BuildKind k) {
+    final f = fac[t]!;
+    final s = buildStats[k]!;
+    if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
+    if (f.wood < s.wood) return 'Yeterli odun yok';
+    if (f.stone < s.stone) return 'Yeterli taş yok';
+    return null;
+  }
+
+  String? canPlace(Team t, BuildKind k, double x, double y) {
+    return costError(t, k) ?? spaceError(k, x, y);
+  }
+
+  String? place(Team t, BuildKind k, double x, double y, List<Unit> builders) {
+    final err = canPlace(t, k, x, y);
+    if (err != null) return err;
+    final f = fac[t]!;
+    final s = buildStats[k]!;
+    f.wood -= s.wood;
+    f.stone -= s.stone;
+    final b = addBuilding(t, k, x, y, built: false);
+    for (final u in builders) {
+      orderBuild(u, b);
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ ana döngü
+
+  void update(double dt) {
+    if (winner != null) return;
+    time += dt;
+    if (messageTimer > 0) messageTimer -= dt;
+    _recount();
+    final list = ents.values.toList();
+    for (final e in list) {
+      if (e.dead) continue;
+      if (e is Unit) {
+        _updateUnit(e, dt);
+      } else if (e is Building) {
+        _updateBuilding(e, dt);
+      }
+    }
+    _separate(dt);
+    _botUpdate(dt);
+    for (final p in projs) {
+      p.life -= dt;
+    }
+    projs.removeWhere((p) => p.life <= 0);
+    final deadIds = <int>[];
+    for (final e in ents.values) {
+      if (e.dead) deadIds.add(e.id);
+    }
+    for (final id in deadIds) {
+      ents.remove(id);
+    }
+    if (findBuilding(Team.enemy, BuildKind.hearth) == null) {
+      winner = Team.player;
+    } else if (findBuilding(Team.player, BuildKind.hearth) == null) {
+      winner = Team.enemy;
+    }
+  }
+
+  void _recount() {
+    for (final f in fac.values) {
+      f.pop = 0;
+      f.popCap = 0;
+    }
+    for (final e in ents.values) {
+      if (e.dead) continue;
+      final f = fac[e.team];
+      if (f == null) continue;
+      if (e is Unit) {
+        f.pop++;
+      } else if (e is Building) {
+        if (e.built) f.popCap += buildStats[e.kind]!.pop;
+        for (final j in e.queue) {
+          if (j.unit != null) f.pop++;
+        }
+      }
+    }
+    for (final f in fac.values) {
+      if (f.popCap > 60) f.popCap = 60;
+    }
+  }
+
+  void _separate(double dt) {
+    final us = <Unit>[];
+    for (final e in ents.values) {
+      if (e is Unit && !e.dead) us.add(e);
+    }
+    final k = min(1.0, dt * 8);
+    for (var i = 0; i < us.length; i++) {
+      for (var j = i + 1; j < us.length; j++) {
+        final a = us[i], b = us[j];
+        final dx = b.x - a.x, dy = b.y - a.y;
+        final minD = a.radius + b.radius - 2;
+        final d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        final d = sqrt(d2);
+        double nx = 1, ny = 0;
+        if (d > 0.01) {
+          nx = dx / d;
+          ny = dy / d;
+        }
+        final push = (minD - d) * 0.5 * k;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        b.x += nx * push;
+        b.y += ny * push;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ binalar
+
+  void _updateBuilding(Building b, double dt) {
+    if (!b.built) return;
+    if (b.kind == BuildKind.tower) {
+      b.cooldown = max(0.0, b.cooldown - dt);
+      if (b.cooldown <= 0) {
+        Unit? target;
+        var bd = 230.0;
+        for (final e in ents.values) {
+          if (e is Unit && !e.dead && e.team != b.team) {
+            final d = _d(b.x, b.y, e.x, e.y);
+            if (d < bd) {
+              bd = d;
+              target = e;
+            }
+          }
+        }
+        if (target != null) {
+          target.hp -= 11;
+          projs.add(Proj(b.x, b.y - 10, target.x, target.y, 0.15));
+          b.cooldown = 1.4;
+        }
+      }
+    }
+    if (b.queue.isNotEmpty) {
+      final j = b.queue.first;
+      j.left -= dt;
+      if (j.left <= 0) {
+        b.queue.removeAt(0);
+        if (j.ageUp) {
+          final f = fac[b.team]!;
+          f.age++;
+          if (b.team == Team.player) say('${ageNames[f.age]} başladı!');
+        } else if (j.unit != null) {
+          final u = addUnit(b.team, j.unit!, b.x + (rng.nextDouble() - 0.5) * 30,
+              b.y + b.radius + 18);
+          if (u.kind == UnitKind.villager) {
+            final t = _pickResType(b.team);
+            final r = _nearestResourceAt(b.team, t, b.x, b.y, 3000);
+            if (r != null) orderGather(u, r);
+          }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ birimler
+
+  bool _moveToward(Unit u, double tx, double ty, double dt, double stop) {
+    final dx = tx - u.x, dy = ty - u.y;
+    final d = sqrt(dx * dx + dy * dy);
+    if (d <= stop) return true;
+    final s = unitStats[u.kind]!.speed * dt;
+    final mv = min(s, d - stop);
+    u.x = (u.x + dx / d * mv).clamp(6.0, worldW - 6).toDouble();
+    u.y = (u.y + dy / d * mv).clamp(6.0, worldH - 6).toDouble();
+    return d - mv <= stop + 0.5;
+  }
+
+  void _updateUnit(Unit u, double dt) {
+    u.cooldown = max(0.0, u.cooldown - dt);
+    switch (u.state) {
+      case UState.idle:
+        _idle(u, dt);
+        break;
+      case UState.move:
+        if (_moveToward(u, u.destX, u.destY, dt, 4)) u.state = UState.idle;
+        break;
+      case UState.gather:
+        _gather(u, dt);
+        break;
+      case UState.returning:
+        _returning(u, dt);
+        break;
+      case UState.build:
+        _build(u, dt);
+        break;
+      case UState.attack:
+        _attack(u, dt);
+        break;
+      case UState.attackMove:
+        _attackMove(u, dt);
+        break;
+    }
+  }
+
+  void _idle(Unit u, double dt) {
+    if (u.kind == UnitKind.villager) return;
+    u.scan -= dt;
+    if (u.scan > 0) return;
+    u.scan = 0.4;
+    final t = _nearestEnemy(u, 180);
+    if (t != null) {
+      u.targetId = t.id;
+      u.state = UState.attack;
+    }
+  }
+
+  void _attackMove(Unit u, double dt) {
+    u.scan -= dt;
+    if (u.scan <= 0) {
+      u.scan = 0.4;
+      final t = _nearestEnemy(u, 180);
+      if (t != null) {
+        u.targetId = t.id;
+        u.state = UState.attack;
+        return;
+      }
+    }
+    if (_moveToward(u, u.destX, u.destY, dt, 30)) {
+      u.state = UState.idle;
+      u.hasDest = false;
+    }
+  }
+
+  void _afterTarget(Unit u) {
+    u.targetId = -1;
+    u.state = u.hasDest ? UState.attackMove : UState.idle;
+  }
+
+  void _attack(Unit u, double dt) {
+    final t = ents[u.targetId];
+    if (t == null || t.dead || t.team == u.team || t.team == Team.nature) {
+      _afterTarget(u);
+      return;
+    }
+    final s = unitStats[u.kind]!;
+    final d = _dist(u, t) - t.radius - u.radius;
+    if (d > s.range) {
+      _moveToward(u, t.x, t.y, dt, t.radius + u.radius + max(4.0, s.range - 6));
+      return;
+    }
+    if (u.cooldown <= 0) {
+      var dmg = s.attack;
+      if (t is Building) {
+        if (u.kind == UnitKind.villager) {
+          dmg *= 0.3;
+        } else if (u.kind == UnitKind.archer) {
+          dmg *= 0.4;
+        } else {
+          dmg *= 0.8;
+        }
+      }
+      t.hp -= dmg;
+      if (s.range > 60) {
+        projs.add(Proj(u.x, u.y, t.x, t.y, 0.15));
+      }
+      u.cooldown = s.cooldown;
+    }
+  }
+
+  void _gather(Unit u, double dt) {
+    final r = ents[u.targetId];
+    if (r == null ||
+        r.dead ||
+        resTypeOf(r) == null ||
+        (r is Building && r.team != u.team)) {
+      _retarget(u);
+      return;
+    }
+    final t = resTypeOf(r)!;
+    if (_dist(u, r) > r.radius + u.radius + 6) {
+      _moveToward(u, r.x, r.y, dt, r.radius + u.radius + 2);
+      return;
+    }
+    if (u.cargoType != t) {
+      u.cargo = 0;
+      u.cargoType = t;
+    }
+    final rate = t == ResType.stone ? 1.0 : (t == ResType.food ? 1.2 : 1.3);
+    final amt = min(_amountOf(r), rate * dt);
+    _take(r, amt);
+    u.cargo += amt;
+    if (u.cargo >= cargoCap) u.state = UState.returning;
+  }
+
+  void _retarget(Unit u) {
+    final r = _nearestResourceAt(u.team, u.cargoType, u.x, u.y, 450);
+    if (r != null) {
+      u.targetId = r.id;
+      u.state = UState.gather;
+    } else if (u.cargo > 0) {
+      u.state = UState.returning;
+    } else {
+      u.targetId = -1;
+      u.state = UState.idle;
+    }
+  }
+
+  void _returning(Unit u, double dt) {
+    final d = _nearestDropoff(u);
+    if (d == null) {
+      u.state = UState.idle;
+      return;
+    }
+    if (_moveToward(u, d.x, d.y, dt, d.radius + u.radius + 2)) {
+      final f = fac[u.team]!;
+      if (u.cargoType == ResType.food) {
+        f.food += u.cargo;
+      } else if (u.cargoType == ResType.wood) {
+        f.wood += u.cargo;
+      } else {
+        f.stone += u.cargo;
+      }
+      u.cargo = 0;
+      final r = ents[u.targetId];
+      if (r != null && !r.dead && resTypeOf(r) != null) {
+        u.state = UState.gather;
+      } else {
+        _retarget(u);
+      }
+    }
+  }
+
+  void _build(Unit u, double dt) {
+    final b = ents[u.targetId];
+    if (b is! Building || b.dead || b.team != u.team) {
+      u.state = UState.idle;
+      return;
+    }
+    if (b.built) {
+      _afterBuild(u, b);
+      return;
+    }
+    if (_moveToward(u, b.x, b.y, dt, b.radius + u.radius + 4)) {
+      final s = buildStats[b.kind]!;
+      b.progress += dt / s.buildTime;
+      b.hp = min(b.maxHp, b.hp + b.maxHp * 0.9 * dt / s.buildTime);
+      if (b.progress >= 1) {
+        b.progress = 1;
+        b.built = true;
+        b.hp = b.maxHp;
+        if (b.kind == BuildKind.farm) b.amount = 600;
+      }
+    }
+  }
+
+  void _afterBuild(Unit u, Building b) {
+    if (b.kind == BuildKind.farm) {
+      if (u.cargoType != ResType.food) u.cargo = 0;
+      u.cargoType = ResType.food;
+      u.targetId = b.id;
+      u.state = UState.gather;
+      return;
+    }
+    final r = _nearestResourceAt(u.team, u.cargoType, u.x, u.y, 450);
+    if (r != null) {
+      u.targetId = r.id;
+      u.state = UState.gather;
+    } else {
+      u.targetId = -1;
+      u.state = UState.idle;
+    }
+  }
+
+  // ------------------------------------------------------------ bot
+
+  void _botUpdate(double dt) {
+    _botTimer += dt;
+    if (_botTimer < 1.0) return;
+    _botTimer = 0;
+    final f = fac[Team.enemy]!;
+    Building? hearth;
+    Building? tent;
+    var tentPending = false;
+    var hutPending = false;
+    final vills = <Unit>[];
+    final mil = <Unit>[];
+    for (final e in ents.values) {
+      if (e.dead || e.team != Team.enemy) continue;
+      if (e is Building) {
+        if (e.kind == BuildKind.hearth) hearth = e;
+        if (e.kind == BuildKind.tent) {
+          if (e.built) {
+            tent = e;
+          } else {
+            tentPending = true;
+          }
+        }
+        if (e.kind == BuildKind.hut && !e.built) hutPending = true;
+      } else if (e is Unit) {
+        if (e.kind == UnitKind.villager) {
+          vills.add(e);
+        } else {
+          mil.add(e);
+        }
+      }
+    }
+    if (hearth == null) return;
+
+    for (final v in vills) {
+      if (v.state == UState.idle) _botAssign(v, hearth);
+    }
+
+    final wantVills = 14 + (f.age - 1) * 4;
+    if (vills.length < wantVills && hearth.built && hearth.queue.length < 2) {
+      train(Team.enemy, hearth, UnitKind.villager);
+    }
+
+    if (!hutPending &&
+        f.pop + 3 >= f.popCap &&
+        f.popCap < 60 &&
+        vills.isNotEmpty) {
+      _botBuild(BuildKind.hut, hearth, vills);
+    }
+
+    if (tent == null && !tentPending && vills.length >= 6) {
+      _botBuild(BuildKind.tent, hearth, vills);
+    }
+
+    if (f.age == 1 && vills.length >= 10 && time > 240) {
+      ageUp(Team.enemy, hearth);
+    } else if (f.age == 2 && vills.length >= 14 && time > 600) {
+      ageUp(Team.enemy, hearth);
+    }
+
+    if (tent != null && tent.queue.length < 2) {
+      final useArcher = f.age >= 2 && rng.nextBool();
+      train(Team.enemy, tent, useArcher ? UnitKind.archer : UnitKind.spearman);
+    }
+
+    if (mil.length >= _botWave) {
+      final target = findBuilding(Team.player, BuildKind.hearth);
+      if (target != null) {
+        for (final u in mil) {
+          orderAttackMove(u, target.x, target.y);
+        }
+      }
+      _botWave = min(40, _botWave + 3);
+    }
+  }
+
+  void _botAssign(Unit v, Building hearth) {
+    final first = _pickResType(Team.enemy);
+    Entity? r =
+        _nearestResourceAt(Team.enemy, first, hearth.x, hearth.y, 3000);
+    if (r == null) {
+      for (final t in ResType.values) {
+        r = _nearestResourceAt(Team.enemy, t, hearth.x, hearth.y, 3000);
+        if (r != null) break;
+      }
+    }
+    if (r != null) orderGather(v, r);
+  }
+
+  bool _botBuild(BuildKind k, Building hearth, List<Unit> vills) {
+    if (costError(Team.enemy, k) != null) return false;
+    Unit? builder;
+    for (final v in vills) {
+      if (v.state != UState.build) {
+        builder = v;
+        break;
+      }
+    }
+    if (builder == null) return false;
+    for (var i = 0; i < 16; i++) {
+      final a = rng.nextDouble() * 2 * pi;
+      final r = 120 + rng.nextDouble() * 100;
+      final x = hearth.x + cos(a) * r;
+      final y = hearth.y + sin(a) * r;
+      if (canPlace(Team.enemy, k, x, y) == null) {
+        place(Team.enemy, k, x, y, [builder]);
+        return true;
+      }
+    }
+    return false;
+  }
+}
