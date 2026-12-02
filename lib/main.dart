@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'game.dart';
+import 'painters.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -106,17 +107,38 @@ class MenuPage extends StatelessWidget {
                     style: TextStyle(fontSize: 15, color: Color(0xFFD8C9A8)),
                   ),
                   const SizedBox(height: 18),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const GamePage(),
-                      ),
-                    ),
-                    child: const Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                      child: Text('Oyuna Başla', style: TextStyle(fontSize: 18)),
-                    ),
+                  const Text('Zorluk seç ve başla:',
+                      style: TextStyle(fontSize: 14, color: Color(0xFFD8C9A8))),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final d in Difficulty.values)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: d == Difficulty.kolay
+                                  ? const Color(0xFF4E8A3A)
+                                  : (d == Difficulty.orta
+                                      ? const Color(0xFFB8862B)
+                                      : const Color(0xFFB0413E)),
+                            ),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => GamePage(diff: d),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              child: Text(diffNames[d.index],
+                                  style: const TextStyle(
+                                      fontSize: 17, color: Colors.white)),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton(
@@ -136,7 +158,8 @@ class MenuPage extends StatelessWidget {
 // ===================================================================== oyun
 
 class GamePage extends StatefulWidget {
-  const GamePage({super.key});
+  final Difficulty diff;
+  const GamePage({super.key, required this.diff});
 
   @override
   State<GamePage> createState() => _GamePageState();
@@ -161,7 +184,7 @@ class _GamePageState extends State<GamePage>
   @override
   void initState() {
     super.initState();
-    game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff);
+    game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
     _ticker = createTicker(_tick)..start();
   }
 
@@ -247,6 +270,8 @@ class _GamePageState extends State<GamePage>
     var bs = 1e9;
     for (final e in game.ents.values) {
       if (e.dead) continue;
+      if (e.team == Team.enemy && e is Unit && !game.seen(e.x, e.y)) continue;
+      if (!game.known(e.x, e.y)) continue;
       final pad = e is Unit ? 14.0 : 8.0;
       double d;
       if (e is Building) {
@@ -393,7 +418,7 @@ class _GamePageState extends State<GamePage>
 
   void _restart() {
     setState(() {
-      game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff);
+      game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
       sel.clear();
       placing = null;
       paused = false;
@@ -942,316 +967,3 @@ class _GamePageState extends State<GamePage>
   }
 }
 
-// ===================================================================== çizim
-
-class WorldPainter extends CustomPainter {
-  final Game g;
-  final double camX, camY, zoom;
-  final Set<int> sel;
-  final Offset? ghost;
-  final BuildKind? ghostKind;
-  final bool ghostOk;
-  final Rect? box;
-
-  WorldPainter(this.g, this.camX, this.camY, this.zoom, this.sel, this.ghost,
-      this.ghostKind, this.ghostOk, this.box);
-
-  static final Map<String, TextPainter> _tp = {};
-  static final List<Offset> _patches = _makePatches();
-
-  static List<Offset> _makePatches() {
-    final r = Random(3);
-    return List<Offset>.generate(
-        160, (_) => Offset(r.nextDouble() * worldW, r.nextDouble() * worldH));
-  }
-
-  static const Color _playerCol = Color(0xFF3F7FD6);
-  static const Color _enemyCol = Color(0xFFD64545);
-
-  void _text(Canvas c, String s, double size, Offset center,
-      {Color color = Colors.white, FontWeight w = FontWeight.normal}) {
-    final key = '$s|$size|${color.hashCode}|${w == FontWeight.bold}';
-    var tp = _tp[key];
-    if (tp == null) {
-      tp = TextPainter(
-        text: TextSpan(
-            text: s,
-            style: TextStyle(fontSize: size, color: color, fontWeight: w)),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      if (_tp.length > 400) _tp.clear();
-      _tp[key] = tp;
-    }
-    tp.paint(c, center - Offset(tp.width / 2, tp.height / 2));
-  }
-
-  void _bar(Canvas c, double cx, double cy, double w, double frac, Color col) {
-    final r = Rect.fromLTWH(cx - w / 2, cy, w, 4);
-    c.drawRect(r, Paint()..color = const Color(0xAA000000));
-    c.drawRect(Rect.fromLTWH(r.left, r.top, w * frac.clamp(0.0, 1.0), 4),
-        Paint()..color = col);
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1E2616));
-    canvas.save();
-    canvas.scale(zoom);
-    canvas.translate(-camX, -camY);
-
-    final vw = size.width / zoom, vh = size.height / zoom;
-    final view = Rect.fromLTWH(camX - 80, camY - 80, vw + 160, vh + 160);
-
-    canvas.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
-        Paint()..color = const Color(0xFF6E9150));
-    final patchPaint = Paint()..color = const Color(0x14000000);
-    for (final p in _patches) {
-      if (view.contains(p)) canvas.drawCircle(p, 40 + (p.dx % 30), patchPaint);
-    }
-    final gridPaint = Paint()
-      ..color = const Color(0x10000000)
-      ..strokeWidth = 1;
-    var gx = (camX / 200).floor() * 200.0;
-    while (gx < camX + vw) {
-      canvas.drawLine(Offset(gx, camY), Offset(gx, camY + vh), gridPaint);
-      gx += 200;
-    }
-    var gy = (camY / 200).floor() * 200.0;
-    while (gy < camY + vh) {
-      canvas.drawLine(Offset(camX, gy), Offset(camX + vw, gy), gridPaint);
-      gy += 200;
-    }
-    canvas.drawRect(
-        const Rect.fromLTWH(0, 0, worldW, worldH),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 6
-          ..color = const Color(0xFF3B2A14));
-
-    final res = <ResNode>[];
-    final blds = <Building>[];
-    final units = <Unit>[];
-    for (final e in g.ents.values) {
-      if (e.dead) continue;
-      if (!view.contains(Offset(e.x, e.y))) continue;
-      if (e is ResNode) {
-        res.add(e);
-      } else if (e is Building) {
-        blds.add(e);
-      } else if (e is Unit) {
-        units.add(e);
-      }
-    }
-    for (final r in res) {
-      _drawRes(canvas, r);
-    }
-    blds.sort((a, b) => a.y.compareTo(b.y));
-    for (final b in blds) {
-      _drawBuilding(canvas, b);
-    }
-    units.sort((a, b) => a.y.compareTo(b.y));
-    for (final u in units) {
-      _drawUnit(canvas, u);
-    }
-    final pp = Paint()
-      ..color = const Color(0xFFFFE082)
-      ..strokeWidth = 2;
-    for (final p in g.projs) {
-      canvas.drawLine(Offset(p.x1, p.y1), Offset(p.x2, p.y2), pp);
-    }
-
-    if (ghost != null && ghostKind != null) {
-      final s = buildStats[ghostKind!]!;
-      final rect = Rect.fromCenter(
-          center: ghost!, width: s.size, height: s.size);
-      canvas.drawRect(
-          rect,
-          Paint()
-            ..color = ghostOk
-                ? const Color(0x8844FF44)
-                : const Color(0x88FF4444));
-      _text(canvas, _buildEmoji(ghostKind!), s.size * 0.6, ghost!);
-    }
-    canvas.restore();
-
-    if (box != null) {
-      canvas.drawRect(box!, Paint()..color = const Color(0x2200FF88));
-      canvas.drawRect(
-          box!,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = const Color(0xFF00FF88));
-    }
-  }
-
-  static const Map<BuildKind, String> _emojis = {
-    BuildKind.hearth: '🔥',
-    BuildKind.hut: '🛖',
-    BuildKind.storage: '📦',
-    BuildKind.tent: '⚔️',
-    BuildKind.farm: '🌾',
-    BuildKind.tower: '🗼',
-  };
-
-  String _buildEmoji(BuildKind k) => _emojis[k] ?? '🏠';
-
-  void _drawRes(Canvas c, ResNode r) {
-    final o = Offset(r.x, r.y);
-    if (r.type == ResType.wood) {
-      c.drawCircle(o, r.radius, Paint()..color = const Color(0x552E6B2E));
-      _text(c, '🌲', r.radius * 2.1, o);
-    } else if (r.type == ResType.food) {
-      c.drawCircle(o, r.radius, Paint()..color = const Color(0xFF3F7A33));
-      _text(c, '🍓', r.radius * 1.5, o);
-    } else {
-      c.drawCircle(o, r.radius, Paint()..color = const Color(0xFF8C8C8C));
-      c.drawCircle(o + const Offset(-4, -3), r.radius * 0.55,
-          Paint()..color = const Color(0xFFB5B5B5));
-    }
-  }
-
-  void _drawBuilding(Canvas c, Building b) {
-    final s = buildStats[b.kind]!;
-    final rect = Rect.fromCenter(
-        center: Offset(b.x, b.y), width: s.size, height: s.size);
-    final col = b.team == Team.player ? _playerCol : _enemyCol;
-    final base = b.kind == BuildKind.farm
-        ? const Color(0xFFB9A24A)
-        : const Color(0xFF8D6E3F);
-    c.drawRect(
-        rect, Paint()..color = b.built ? base : base.withAlpha(120));
-    c.drawRect(
-        rect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = col);
-    _text(c, _buildEmoji(b.kind), s.size * 0.62, Offset(b.x, b.y));
-    if (!b.built) {
-      _bar(c, b.x, b.y + s.size / 2 + 3, s.size, b.progress,
-          const Color(0xFFFFD54F));
-    } else if (b.hp < b.maxHp) {
-      _bar(c, b.x, b.y - s.size / 2 - 7, s.size, b.hp / b.maxHp,
-          const Color(0xFF66BB6A));
-    }
-    if (b.queue.isNotEmpty && b.built) {
-      final j = b.queue.first;
-      _bar(c, b.x, b.y + s.size / 2 + 3, s.size, 1 - j.left / j.total,
-          const Color(0xFF4FC3F7));
-    }
-    if (sel.contains(b.id)) {
-      c.drawRect(
-          rect.inflate(5),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = const Color(0xFFFFEB3B));
-    }
-  }
-
-  void _drawUnit(Canvas c, Unit u) {
-    final o = Offset(u.x, u.y);
-    final col = u.team == Team.player ? _playerCol : _enemyCol;
-    c.drawCircle(o, u.radius, Paint()..color = col);
-    c.drawCircle(
-        o,
-        u.radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = const Color(0x88FFFFFF));
-    String em;
-    if (u.kind == UnitKind.villager) {
-      if (u.name == 'Adem') {
-        em = '🧔';
-      } else if (u.name == 'Havva') {
-        em = '👩';
-      } else {
-        em = u.id % 2 == 0 ? '🧑' : '👩';
-      }
-    } else if (u.kind == UnitKind.spearman) {
-      em = '🗡️';
-    } else {
-      em = '🏹';
-    }
-    _text(c, em, u.radius * 1.5, o);
-    if (u.cargo > 0) {
-      final cc = u.cargoType == ResType.food
-          ? const Color(0xFFFF5252)
-          : (u.cargoType == ResType.wood
-              ? const Color(0xFF8D6E63)
-              : const Color(0xFFBDBDBD));
-      c.drawCircle(o + Offset(u.radius * 0.8, -u.radius * 0.8), 4, Paint()..color = cc);
-    }
-    if (u.hp < u.maxHp) {
-      _bar(c, u.x, u.y - u.radius - 8, 24, u.hp / u.maxHp,
-          const Color(0xFF66BB6A));
-    }
-    if (u.name != null) {
-      _text(c, u.name!, 10, o + Offset(0, -u.radius - 14),
-          w: FontWeight.bold);
-    }
-    if (sel.contains(u.id)) {
-      c.drawCircle(
-          o,
-          u.radius + 4,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = const Color(0xFFFFEB3B));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant WorldPainter oldDelegate) => true;
-}
-
-class MiniPainter extends CustomPainter {
-  final Game g;
-  final double camX, camY, vw, vh, side;
-  MiniPainter(this.g, this.camX, this.camY, this.vw, this.vh, this.side);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = side / worldW;
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF4C6B38));
-    for (final e in g.ents.values) {
-      if (e.dead) continue;
-      final o = Offset(e.x * k, e.y * k);
-      if (e is ResNode) {
-        final col = e.type == ResType.wood
-            ? const Color(0xFF2E6B2E)
-            : (e.type == ResType.food
-                ? const Color(0xFFE57373)
-                : const Color(0xFFBDBDBD));
-        canvas.drawRect(Rect.fromCenter(center: o, width: 1.5, height: 1.5),
-            Paint()..color = col);
-      } else if (e is Building) {
-        canvas.drawRect(
-            Rect.fromCenter(center: o, width: 5, height: 5),
-            Paint()
-              ..color = e.team == Team.player
-                  ? const Color(0xFF64B5F6)
-                  : const Color(0xFFFF5252));
-      } else if (e is Unit) {
-        canvas.drawCircle(
-            o,
-            1.8,
-            Paint()
-              ..color = e.team == Team.player
-                  ? const Color(0xFF90CAF9)
-                  : const Color(0xFFFF8A80));
-      }
-    }
-    canvas.drawRect(
-        Rect.fromLTWH(camX * k, camY * k, vw * k, vh * k),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(covariant MiniPainter oldDelegate) => true;
-}

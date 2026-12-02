@@ -8,6 +8,38 @@ enum UnitKind { villager, spearman, archer }
 
 enum BuildKind { hearth, hut, storage, tent, farm, tower }
 
+enum Difficulty { kolay, orta, zor }
+
+const List<String> diffNames = ['Kolay', 'Orta', 'Zor'];
+
+class BotCfg {
+  final double gatherMul, trainMul, think, age2, age3, firstAttack;
+  final int vills, villsPerAge, wave, waveGrow, food, wood;
+  const BotCfg(this.gatherMul, this.trainMul, this.think, this.age2,
+      this.age3, this.firstAttack, this.vills, this.villsPerAge, this.wave,
+      this.waveGrow, this.food, this.wood);
+}
+
+const Map<Difficulty, BotCfg> botCfgs = {
+  Difficulty.kolay:
+      BotCfg(0.6, 1.5, 2.0, 540, 1200, 660, 9, 2, 3, 2, 150, 120),
+  Difficulty.orta:
+      BotCfg(0.8, 1.2, 1.5, 380, 850, 450, 12, 3, 4, 2, 200, 150),
+  Difficulty.zor:
+      BotCfg(1.0, 1.0, 1.0, 240, 600, 280, 18, 4, 6, 3, 220, 170),
+};
+
+class FloatText {
+  final double x, y;
+  final String text;
+  final int color;
+  double life;
+  FloatText(this.x, this.y, this.text, this.color) : life = 1.4;
+}
+
+const double fogCell = 50;
+const int fogN = 52;
+
 enum UState { idle, move, gather, returning, build, attack, attackMove }
 
 const double worldW = 2600;
@@ -63,6 +95,7 @@ class Entity {
   final int id;
   final Team team;
   double x, y, hp, maxHp, radius;
+  double hitT = 0;
   Entity(this.id, this.team, this.x, this.y, this.hp, this.radius)
       : maxHp = hp;
   bool get dead => hp <= 0;
@@ -79,6 +112,10 @@ class Unit extends Entity {
   double cooldown = 0;
   double scan = 0;
   String? name;
+  double face = 1;
+  double walk = 0;
+  bool moving = false;
+  bool working = false;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -109,8 +146,10 @@ class Building extends Entity {
 class ResNode extends Entity {
   final ResType type;
   double amount;
+  final double maxAmount;
   ResNode(int id, double x, double y, this.type, this.amount, double radius)
-      : super(id, Team.nature, x, y, 1, radius);
+      : maxAmount = amount,
+        super(id, Team.nature, x, y, 1, radius);
   @override
   bool get dead => amount <= 0;
 }
@@ -120,13 +159,16 @@ class Faction {
   int age = 1;
   int pop = 0;
   int popCap = 0;
+  double gatherMul = 1;
+  double trainMul = 1;
   Faction(this.food, this.wood, this.stone);
 }
 
 class Proj {
   final double x1, y1, x2, y2;
   double life;
-  Proj(this.x1, this.y1, this.x2, this.y2, this.life);
+  final double total;
+  Proj(this.x1, this.y1, this.x2, this.y2, this.life) : total = life;
 }
 
 class Game {
@@ -141,9 +183,67 @@ class Game {
   double messageTimer = 0;
   double _botTimer = 0;
   int _botWave = 6;
+  final Difficulty diff;
+  final BotCfg cfg;
+  final List<FloatText> floats = [];
+  final List<bool> explored = List<bool>.filled(fogN * fogN, false);
+  final List<bool> visible = List<bool>.filled(fogN * fogN, false);
+  double _fogTimer = 0;
 
-  Game(int seed) : rng = Random(seed) {
+  Game(int seed, this.diff)
+      : rng = Random(seed),
+        cfg = botCfgs[diff]! {
     _setup();
+    _botWave = cfg.wave;
+    _updateFog();
+  }
+
+  bool seen(double x, double y) {
+    final cx = (x / fogCell).floor().clamp(0, fogN - 1);
+    final cy = (y / fogCell).floor().clamp(0, fogN - 1);
+    return visible[cy * fogN + cx];
+  }
+
+  bool known(double x, double y) {
+    final cx = (x / fogCell).floor().clamp(0, fogN - 1);
+    final cy = (y / fogCell).floor().clamp(0, fogN - 1);
+    return explored[cy * fogN + cx];
+  }
+
+  void _updateFog() {
+    for (var i = 0; i < visible.length; i++) {
+      visible[i] = false;
+    }
+    for (final e in ents.values) {
+      if (e.dead || e.team != Team.player) continue;
+      double r;
+      if (e is Unit) {
+        r = 170;
+      } else if (e is Building) {
+        if (!e.built) {
+          r = 90;
+        } else if (e.kind == BuildKind.tower) {
+          r = 320;
+        } else {
+          r = 230;
+        }
+      } else {
+        continue;
+      }
+      final c0 = ((e.x - r) / fogCell).floor().clamp(0, fogN - 1);
+      final c1 = ((e.x + r) / fogCell).floor().clamp(0, fogN - 1);
+      final r0 = ((e.y - r) / fogCell).floor().clamp(0, fogN - 1);
+      final r1 = ((e.y + r) / fogCell).floor().clamp(0, fogN - 1);
+      for (var cy = r0; cy <= r1; cy++) {
+        for (var cx = c0; cx <= c1; cx++) {
+          final mx = (cx + 0.5) * fogCell, my = (cy + 0.5) * fogCell;
+          if (_d(mx, my, e.x, e.y) <= r) {
+            visible[cy * fogN + cx] = true;
+            explored[cy * fogN + cx] = true;
+          }
+        }
+      }
+    }
   }
 
   Faction get me => fac[Team.player]!;
@@ -157,7 +257,9 @@ class Game {
 
   void _setup() {
     fac[Team.player] = Faction(200, 150, 0);
-    fac[Team.enemy] = Faction(220, 170, 0);
+    fac[Team.enemy] = Faction(cfg.food.toDouble(), cfg.wood.toDouble(), 0);
+    fac[Team.enemy]!.gatherMul = cfg.gatherMul;
+    fac[Team.enemy]!.trainMul = cfg.trainMul;
     const ex = worldW - homeX;
     const ey = worldH - homeY;
     addBuilding(Team.player, BuildKind.hearth, homeX, homeY, built: true);
@@ -166,9 +268,8 @@ class Game {
         name: 'Adem');
     addUnit(Team.player, UnitKind.villager, homeX + 40, homeY + 75,
         name: 'Havva');
-    for (var i = 0; i < 3; i++) {
-      addUnit(Team.enemy, UnitKind.villager, ex - 50 + i * 50, ey - 75);
-    }
+    addUnit(Team.enemy, UnitKind.villager, ex - 40, ey - 75);
+    addUnit(Team.enemy, UnitKind.villager, ex + 40, ey - 75);
     _baseClusters(false);
     _baseClusters(true);
     for (var i = 0; i < 22; i++) {
@@ -444,7 +545,7 @@ class Game {
     f.food -= s.food;
     f.wood -= s.wood;
     f.pop++;
-    b.queue.add(Job(k, false, s.trainTime));
+    b.queue.add(Job(k, false, s.trainTime * f.trainMul));
     return null;
   }
 
@@ -462,7 +563,7 @@ class Game {
     f.food -= ageFood[n];
     f.wood -= ageWood[n];
     f.stone -= ageStone[n];
-    b.queue.add(Job(null, true, 25));
+    b.queue.add(Job(null, true, 25 * f.trainMul));
     return null;
   }
 
@@ -527,6 +628,18 @@ class Game {
     _botUpdate(dt);
     for (final p in projs) {
       p.life -= dt;
+    }
+    for (final ft in floats) {
+      ft.life -= dt;
+    }
+    floats.removeWhere((f) => f.life <= 0);
+    for (final e in ents.values) {
+      if (e.hitT > 0) e.hitT -= dt;
+    }
+    _fogTimer -= dt;
+    if (_fogTimer <= 0) {
+      _fogTimer = 0.2;
+      _updateFog();
     }
     projs.removeWhere((p) => p.life <= 0);
     final deadIds = <int>[];
@@ -614,7 +727,8 @@ class Game {
         }
         if (target != null) {
           target.hp -= 11;
-          projs.add(Proj(b.x, b.y - 10, target.x, target.y, 0.15));
+          target.hitT = 0.2;
+          projs.add(Proj(b.x, b.y - 30, target.x, target.y, 0.3));
           b.cooldown = 1.4;
         }
       }
@@ -649,6 +763,9 @@ class Game {
     if (d <= stop) return true;
     final s = unitStats[u.kind]!.speed * dt;
     final mv = min(s, d - stop);
+    u.moving = true;
+    u.walk += mv;
+    if (dx.abs() > 0.5) u.face = dx > 0 ? 1 : -1;
     u.x = (u.x + dx / d * mv).clamp(6.0, worldW - 6).toDouble();
     u.y = (u.y + dy / d * mv).clamp(6.0, worldH - 6).toDouble();
     return d - mv <= stop + 0.5;
@@ -656,6 +773,8 @@ class Game {
 
   void _updateUnit(Unit u, double dt) {
     u.cooldown = max(0.0, u.cooldown - dt);
+    u.moving = false;
+    u.working = false;
     switch (u.state) {
       case UState.idle:
         _idle(u, dt);
@@ -727,6 +846,8 @@ class Game {
       _moveToward(u, t.x, t.y, dt, t.radius + u.radius + max(4.0, s.range - 6));
       return;
     }
+    u.working = true;
+    if ((t.x - u.x).abs() > 1) u.face = t.x > u.x ? 1 : -1;
     if (u.cooldown <= 0) {
       var dmg = s.attack;
       if (t is Building) {
@@ -739,8 +860,9 @@ class Game {
         }
       }
       t.hp -= dmg;
+      t.hitT = 0.2;
       if (s.range > 60) {
-        projs.add(Proj(u.x, u.y, t.x, t.y, 0.15));
+        projs.add(Proj(u.x, u.y - 8, t.x, t.y - 4, 0.3));
       }
       u.cooldown = s.cooldown;
     }
@@ -764,7 +886,10 @@ class Game {
       u.cargo = 0;
       u.cargoType = t;
     }
-    final rate = t == ResType.stone ? 1.0 : (t == ResType.food ? 1.2 : 1.3);
+    u.working = true;
+    if ((r.x - u.x).abs() > 1) u.face = r.x > u.x ? 1 : -1;
+    final rate = (t == ResType.stone ? 1.0 : (t == ResType.food ? 1.2 : 1.3)) *
+        fac[u.team]!.gatherMul;
     final amt = min(_amountOf(r), rate * dt);
     _take(r, amt);
     u.cargo += amt;
@@ -792,6 +917,15 @@ class Game {
     }
     if (_moveToward(u, d.x, d.y, dt, d.radius + u.radius + 2)) {
       final f = fac[u.team]!;
+      if (u.team == Team.player && u.cargo >= 1) {
+        final c = u.cargoType == ResType.food
+            ? 0xFFFF8A80
+            : (u.cargoType == ResType.wood ? 0xFFD7B98E : 0xFFE0E0E0);
+        final ic = u.cargoType == ResType.food
+            ? '🍖'
+            : (u.cargoType == ResType.wood ? '🪵' : '🪨');
+        floats.add(FloatText(d.x, d.y - d.radius, '+${u.cargo.floor()} $ic', c));
+      }
       if (u.cargoType == ResType.food) {
         f.food += u.cargo;
       } else if (u.cargoType == ResType.wood) {
@@ -820,6 +954,8 @@ class Game {
       return;
     }
     if (_moveToward(u, b.x, b.y, dt, b.radius + u.radius + 4)) {
+      u.working = true;
+      if ((b.x - u.x).abs() > 1) u.face = b.x > u.x ? 1 : -1;
       final s = buildStats[b.kind]!;
       b.progress += dt / s.buildTime;
       b.hp = min(b.maxHp, b.hp + b.maxHp * 0.9 * dt / s.buildTime);
@@ -854,7 +990,7 @@ class Game {
 
   void _botUpdate(double dt) {
     _botTimer += dt;
-    if (_botTimer < 1.0) return;
+    if (_botTimer < cfg.think) return;
     _botTimer = 0;
     final f = fac[Team.enemy]!;
     Building? hearth;
@@ -889,7 +1025,7 @@ class Game {
       if (v.state == UState.idle) _botAssign(v, hearth);
     }
 
-    final wantVills = 14 + (f.age - 1) * 4;
+    final wantVills = cfg.vills + (f.age - 1) * cfg.villsPerAge;
     if (vills.length < wantVills && hearth.built && hearth.queue.length < 2) {
       train(Team.enemy, hearth, UnitKind.villager);
     }
@@ -901,13 +1037,16 @@ class Game {
       _botBuild(BuildKind.hut, hearth, vills);
     }
 
-    if (tent == null && !tentPending && vills.length >= 6) {
+    if (tent == null &&
+        !tentPending &&
+        vills.length >= 6 &&
+        time > cfg.firstAttack * 0.5) {
       _botBuild(BuildKind.tent, hearth, vills);
     }
 
-    if (f.age == 1 && vills.length >= 10 && time > 240) {
+    if (f.age == 1 && vills.length >= cfg.vills - 2 && time > cfg.age2) {
       ageUp(Team.enemy, hearth);
-    } else if (f.age == 2 && vills.length >= 14 && time > 600) {
+    } else if (f.age == 2 && time > cfg.age3) {
       ageUp(Team.enemy, hearth);
     }
 
@@ -916,14 +1055,15 @@ class Game {
       train(Team.enemy, tent, useArcher ? UnitKind.archer : UnitKind.spearman);
     }
 
-    if (mil.length >= _botWave) {
+    if (mil.length >= _botWave && time > cfg.firstAttack) {
       final target = findBuilding(Team.player, BuildKind.hearth);
       if (target != null) {
         for (final u in mil) {
           orderAttackMove(u, target.x, target.y);
         }
+        say('Karşı kabile saldırıya geçti! (${mil.length} asker)');
       }
-      _botWave = min(40, _botWave + 3);
+      _botWave = min(30, _botWave + cfg.waveGrow);
     }
   }
 

@@ -1,0 +1,815 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import 'game.dart';
+
+const Color playerCol = Color(0xFF3F7FD6);
+const Color enemyCol = Color(0xFFD64545);
+
+Color teamColor(Team t) => t == Team.player ? playerCol : enemyCol;
+
+class _Deco {
+  final double x, y, s;
+  final int kind;
+  const _Deco(this.x, this.y, this.s, this.kind);
+}
+
+class WorldPainter extends CustomPainter {
+  final Game g;
+  final double camX, camY, zoom;
+  final Set<int> sel;
+  final Offset? ghost;
+  final BuildKind? ghostKind;
+  final bool ghostOk;
+  final Rect? box;
+
+  WorldPainter(this.g, this.camX, this.camY, this.zoom, this.sel, this.ghost,
+      this.ghostKind, this.ghostOk, this.box);
+
+  static final Map<String, TextPainter> _tp = {};
+  static final List<_Deco> _decos = _makeDecos();
+  static final Map<int, List<Offset>> _rockShapes = {};
+
+  static List<_Deco> _makeDecos() {
+    final r = Random(7);
+    final out = <_Deco>[];
+    for (var i = 0; i < 260; i++) {
+      out.add(_Deco(r.nextDouble() * worldW, r.nextDouble() * worldH,
+          50 + r.nextDouble() * 90, 0));
+    }
+    for (var i = 0; i < 90; i++) {
+      out.add(_Deco(r.nextDouble() * worldW, r.nextDouble() * worldH,
+          30 + r.nextDouble() * 50, 1));
+    }
+    for (var i = 0; i < 1400; i++) {
+      out.add(_Deco(r.nextDouble() * worldW, r.nextDouble() * worldH,
+          3 + r.nextDouble() * 4, 2 + r.nextInt(3)));
+    }
+    return out;
+  }
+
+  double get t => g.time;
+
+  // ---------------------------------------------------------------- yardımcı
+
+  void _text(Canvas c, String s, double size, Offset center,
+      {Color color = Colors.white, bool bold = false}) {
+    final key = '$s|$size|${color.toARGB32()}|$bold';
+    var tp = _tp[key];
+    if (tp == null) {
+      tp = TextPainter(
+        text: TextSpan(
+          text: s,
+          style: TextStyle(
+            fontSize: size,
+            color: color,
+            fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+            shadows: const [Shadow(blurRadius: 2, color: Colors.black)],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      if (_tp.length > 500) _tp.clear();
+      _tp[key] = tp;
+    }
+    tp.paint(c, center - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  Paint _p(Color c) => Paint()..color = c;
+
+  Paint _stroke(Color c, double w) => Paint()
+    ..color = c
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = w
+    ..strokeCap = StrokeCap.round;
+
+  void _shadow(Canvas c, double x, double y, double w, double h) {
+    c.drawOval(Rect.fromCenter(center: Offset(x, y), width: w, height: h),
+        _p(const Color(0x40000000)));
+  }
+
+  void _bar(Canvas c, double cx, double cy, double w, double frac, Color col) {
+    final r = Rect.fromLTWH(cx - w / 2, cy, w, 4);
+    c.drawRect(r.inflate(1), _p(const Color(0xAA000000)));
+    c.drawRect(Rect.fromLTWH(r.left, r.top, w * frac.clamp(0.0, 1.0), 4),
+        _p(col));
+  }
+
+  // ---------------------------------------------------------------- ana çizim
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, _p(const Color(0xFF111111)));
+    canvas.save();
+    canvas.scale(zoom);
+    canvas.translate(-camX, -camY);
+
+    final vw = size.width / zoom, vh = size.height / zoom;
+    final view = Rect.fromLTWH(camX - 100, camY - 100, vw + 200, vh + 200);
+
+    _ground(canvas, view);
+
+    final res = <ResNode>[];
+    final blds = <Building>[];
+    final units = <Unit>[];
+    for (final e in g.ents.values) {
+      if (e.dead) continue;
+      if (!view.contains(Offset(e.x, e.y))) continue;
+      if (!g.known(e.x, e.y)) continue;
+      if (e is Unit && e.team != Team.player && !g.seen(e.x, e.y)) continue;
+      if (e is ResNode) {
+        res.add(e);
+      } else if (e is Building) {
+        blds.add(e);
+      } else if (e is Unit) {
+        units.add(e);
+      }
+    }
+
+    final farms = blds.where((b) => b.kind == BuildKind.farm).toList();
+    for (final b in farms) {
+      _drawBuilding(canvas, b);
+    }
+    for (final r in res) {
+      if (r.type == ResType.stone) _drawStone(canvas, r);
+    }
+
+    final draw = <Entity>[
+      ...res.where((r) => r.type != ResType.stone),
+      ...blds.where((b) => b.kind != BuildKind.farm),
+      ...units,
+    ];
+    draw.sort((a, b) => a.y.compareTo(b.y));
+    for (final e in draw) {
+      if (e is ResNode) {
+        if (e.type == ResType.wood) {
+          _drawTree(canvas, e);
+        } else {
+          _drawBush(canvas, e);
+        }
+      } else if (e is Building) {
+        _drawBuilding(canvas, e);
+      } else if (e is Unit) {
+        _drawUnit(canvas, e);
+      }
+    }
+
+    for (final p in g.projs) {
+      _drawArrow(canvas, p);
+    }
+
+    _fog(canvas, view);
+
+    for (final f in g.floats) {
+      final k = f.life / 1.4;
+      final a = (k.clamp(0.0, 1.0) * 255).round();
+      _text(canvas, f.text, 13, Offset(f.x, f.y - (1 - k) * 34),
+          color: Color(f.color).withAlpha(a), bold: true);
+    }
+
+    if (ghost != null && ghostKind != null) {
+      final s = buildStats[ghostKind!]!;
+      final rect =
+          Rect.fromCenter(center: ghost!, width: s.size, height: s.size);
+      canvas.drawRect(
+          rect, _p(ghostOk ? const Color(0x5544FF44) : const Color(0x66FF4444)));
+      canvas.drawRect(
+          rect,
+          _stroke(ghostOk ? const Color(0xFF44FF44) : const Color(0xFFFF4444),
+              2));
+      canvas.saveLayer(rect.inflate(40), _p(const Color(0x99FFFFFF)));
+      _buildingArt(canvas, ghostKind!, ghost!.dx, ghost!.dy, Team.player, 600);
+      canvas.restore();
+    }
+    canvas.restore();
+
+    if (box != null) {
+      canvas.drawRect(box!, _p(const Color(0x2200FF88)));
+      canvas.drawRect(box!, _stroke(const Color(0xFF00FF88), 2));
+    }
+  }
+
+  // ---------------------------------------------------------------- zemin
+
+  void _ground(Canvas c, Rect view) {
+    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
+        _p(const Color(0xFF6B8E4A)));
+    for (final d in _decos) {
+      if (!view.inflate(150).contains(Offset(d.x, d.y))) continue;
+      switch (d.kind) {
+        case 0:
+          c.drawCircle(Offset(d.x, d.y), d.s,
+              _p((d.x.toInt() % 2 == 0)
+                  ? const Color(0x1A2E4A1A)
+                  : const Color(0x14C8E0A0)));
+          break;
+        case 1:
+          c.drawOval(
+              Rect.fromCenter(
+                  center: Offset(d.x, d.y), width: d.s * 2, height: d.s * 1.2),
+              _p(const Color(0x229C7A4A)));
+          break;
+        case 2:
+          final p = _stroke(const Color(0x66476B2E), 1.4);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x - 2, d.y - d.s), p);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x + 2, d.y - d.s * 0.8), p);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x, d.y - d.s * 1.1), p);
+          break;
+        case 3:
+          c.drawCircle(Offset(d.x, d.y), 1.8,
+              _p(d.y.toInt() % 3 == 0
+                  ? const Color(0xFFF5E663)
+                  : const Color(0xFFF2F2F2)));
+          break;
+        default:
+          c.drawCircle(Offset(d.x, d.y), 1.6, _p(const Color(0x667A7A6A)));
+      }
+    }
+    for (final e in g.ents.values) {
+      if (e is Building && e.kind == BuildKind.hearth && !e.dead) {
+        c.drawCircle(Offset(e.x, e.y), 150, _p(const Color(0x229C7A4A)));
+        c.drawCircle(Offset(e.x, e.y), 95, _p(const Color(0x229C7A4A)));
+      }
+    }
+    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
+        _stroke(const Color(0xFF3B2A14), 8));
+  }
+
+  void _fog(Canvas c, Rect view) {
+    final c0 = (view.left / fogCell).floor().clamp(0, fogN - 1);
+    final c1 = (view.right / fogCell).floor().clamp(0, fogN - 1);
+    final r0 = (view.top / fogCell).floor().clamp(0, fogN - 1);
+    final r1 = (view.bottom / fogCell).floor().clamp(0, fogN - 1);
+    final dark = _p(const Color(0xFF0D0F0A));
+    final dim = _p(const Color(0x7A000000));
+    for (var cy = r0; cy <= r1; cy++) {
+      for (var cx = c0; cx <= c1; cx++) {
+        final i = cy * fogN + cx;
+        if (g.visible[i]) continue;
+        final rect = Rect.fromLTWH(
+            cx * fogCell - 0.5, cy * fogCell - 0.5, fogCell + 1, fogCell + 1);
+        c.drawRect(rect, g.explored[i] ? dim : dark);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- kaynaklar
+
+  void _drawTree(Canvas c, ResNode r) {
+    final k = 0.6 + 0.4 * (r.amount / r.maxAmount).clamp(0.0, 1.0);
+    final sway = sin(t * 1.3 + r.id) * 1.6;
+    final x = r.x, y = r.y;
+    _shadow(c, x + 4, y + 6, 30 * k, 11 * k);
+    c.drawRect(Rect.fromLTWH(x - 2.5, y - 8 * k, 5, 14 * k),
+        _p(const Color(0xFF5D4027)));
+    if (r.id % 3 == 0) {
+      for (var i = 0; i < 3; i++) {
+        final w = (22 - i * 5) * k;
+        final top = y - (16 + i * 9) * k;
+        final path = Path()
+          ..moveTo(x - w + sway * (i + 1) * 0.3, top + 12 * k)
+          ..lineTo(x + sway * (i + 1) * 0.5, top - 8 * k)
+          ..lineTo(x + w + sway * (i + 1) * 0.3, top + 12 * k)
+          ..close();
+        c.drawPath(
+            path,
+            _p(i == 0
+                ? const Color(0xFF1F4A26)
+                : (i == 1 ? const Color(0xFF285C30) : const Color(0xFF32703A))));
+      }
+    } else {
+      final cx = x + sway;
+      c.drawCircle(Offset(cx, y - 18 * k), 16 * k, _p(const Color(0xFF2B5E2B)));
+      c.drawCircle(
+          Offset(cx - 7 * k, y - 14 * k), 10 * k, _p(const Color(0xFF2F6A2F)));
+      c.drawCircle(
+          Offset(cx + 7 * k, y - 15 * k), 10 * k, _p(const Color(0xFF2F6A2F)));
+      c.drawCircle(
+          Offset(cx - 3 * k, y - 24 * k), 9 * k, _p(const Color(0xFF3F8A3B)));
+      c.drawCircle(
+          Offset(cx - 6 * k, y - 26 * k), 4 * k, _p(const Color(0x5592C76F)));
+    }
+  }
+
+  void _drawBush(Canvas c, ResNode r) {
+    final x = r.x, y = r.y;
+    _shadow(c, x + 2, y + 6, 28, 9);
+    c.drawCircle(Offset(x - 6, y), 8, _p(const Color(0xFF2E6A2A)));
+    c.drawCircle(Offset(x + 6, y), 8, _p(const Color(0xFF2E6A2A)));
+    c.drawCircle(Offset(x, y - 5), 9, _p(const Color(0xFF3A7D32)));
+    final n = (8 * r.amount / r.maxAmount).ceil();
+    const offs = [
+      Offset(-7, -2), Offset(5, -6), Offset(-1, 2), Offset(8, 1),
+      Offset(-4, -8), Offset(2, -10), Offset(-9, 3), Offset(4, 4),
+    ];
+    for (var i = 0; i < n && i < offs.length; i++) {
+      final o = Offset(x, y) + offs[i];
+      c.drawCircle(o, 2.4, _p(const Color(0xFFD32F2F)));
+      c.drawCircle(o + const Offset(-0.7, -0.7), 0.8, _p(const Color(0xAAFFFFFF)));
+    }
+  }
+
+  void _drawStone(Canvas c, ResNode r) {
+    final k = 0.55 + 0.45 * (r.amount / r.maxAmount).clamp(0.0, 1.0);
+    final shape = _rockShapes.putIfAbsent(r.id, () {
+      final rr = Random(r.id);
+      return List<Offset>.generate(7, (i) {
+        final a = i / 7 * 2 * pi;
+        final d = 0.75 + rr.nextDouble() * 0.35;
+        return Offset(cos(a) * d, sin(a) * d * 0.75);
+      });
+    });
+    final rad = r.radius * 1.1 * k;
+    _shadow(c, r.x + 3, r.y + rad * 0.6, rad * 2.4, rad);
+    final path = Path();
+    for (var i = 0; i < shape.length; i++) {
+      final p = Offset(r.x, r.y) + shape[i] * rad;
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+    c.drawPath(path, _p(const Color(0xFF7E7E7E)));
+    c.save();
+    c.clipPath(path);
+    c.drawCircle(Offset(r.x - rad * 0.35, r.y - rad * 0.45), rad * 0.7,
+        _p(const Color(0xFFA8A8A8)));
+    c.restore();
+    c.drawPath(path, _stroke(const Color(0xFF4A4A4A), 1.2));
+  }
+
+  // ---------------------------------------------------------------- binalar
+
+  void _drawBuilding(Canvas c, Building b) {
+    final s = buildStats[b.kind]!;
+    if (b.built) {
+      _buildingArt(c, b.kind, b.x, b.y, b.team, b.amount);
+    } else {
+      final rect = Rect.fromCenter(
+          center: Offset(b.x, b.y), width: s.size, height: s.size);
+      c.drawRect(rect, _p(const Color(0x669C7A4A)));
+      c.drawRect(rect, _stroke(const Color(0xFF5D4027), 1.5));
+      final a = (60 + 195 * b.progress).round().clamp(0, 255);
+      c.saveLayer(rect.inflate(60), _p(Color.fromARGB(a, 255, 255, 255)));
+      c.save();
+      c.clipRect(Rect.fromLTRB(rect.left - 40,
+          rect.bottom - (rect.height + 50) * b.progress, rect.right + 40,
+          rect.bottom + 20));
+      _buildingArt(c, b.kind, b.x, b.y, b.team, 600);
+      c.restore();
+      c.restore();
+      final sp = _stroke(const Color(0xFF8B6A3E), 2);
+      for (final dx in [-s.size / 2, s.size / 2]) {
+        c.drawLine(Offset(b.x + dx, b.y + s.size / 2),
+            Offset(b.x + dx, b.y - s.size / 2 - 10), sp);
+      }
+      c.drawLine(Offset(b.x - s.size / 2, b.y - s.size / 4),
+          Offset(b.x + s.size / 2, b.y - s.size / 4), sp);
+      _bar(c, b.x, b.y + s.size / 2 + 4, s.size, b.progress,
+          const Color(0xFFFFD54F));
+    }
+    if (b.built && b.hp < b.maxHp) {
+      _bar(c, b.x, b.y - s.size / 2 - 16, s.size, b.hp / b.maxHp,
+          const Color(0xFF66BB6A));
+    }
+    if (b.queue.isNotEmpty && b.built) {
+      final j = b.queue.first;
+      _bar(c, b.x, b.y + s.size / 2 + 4, s.size, 1 - j.left / j.total,
+          const Color(0xFF4FC3F7));
+    }
+    if (b.hitT > 0) {
+      c.drawCircle(Offset(b.x, b.y - 8), s.size * 0.45,
+          _p(const Color(0x33FF5252)));
+    }
+    if (sel.contains(b.id)) {
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(b.x, b.y + s.size * 0.3),
+              width: s.size * 1.3,
+              height: s.size * 0.6),
+          _stroke(const Color(0xFFFFEB3B), 2));
+    }
+  }
+
+  void _flag(Canvas c, double x, double y, Color col, double h) {
+    c.drawLine(Offset(x, y), Offset(x, y - h), _stroke(const Color(0xFF4E3620), 2));
+    final w = sin(t * 4 + x) * 2;
+    final path = Path()
+      ..moveTo(x, y - h)
+      ..quadraticBezierTo(x + 7, y - h - 2 + w, x + 15, y - h + 1)
+      ..lineTo(x + 15, y - h + 9)
+      ..quadraticBezierTo(x + 7, y - h + 7 + w, x, y - h + 9)
+      ..close();
+    c.drawPath(path, _p(col));
+  }
+
+  void _buildingArt(
+      Canvas c, BuildKind k, double x, double y, Team team, double amount) {
+    final col = teamColor(team);
+    switch (k) {
+      case BuildKind.hearth:
+        _shadow(c, x + 4, y + 18, 80, 26);
+        // stone circle
+        for (var i = 0; i < 12; i++) {
+          final a = i / 12 * 2 * pi;
+          c.drawOval(
+              Rect.fromCenter(
+                  center: Offset(x + cos(a) * 26, y + 6 + sin(a) * 15),
+                  width: 12,
+                  height: 9),
+              _p(i.isEven ? const Color(0xFF8A8A8A) : const Color(0xFF6E6E6E)));
+        }
+        c.drawOval(Rect.fromCenter(center: Offset(x, y + 6), width: 38, height: 20),
+            _p(const Color(0xFF3B2A1A)));
+        // logs
+        final lp = _stroke(const Color(0xFF6D4C2F), 5);
+        c.drawLine(Offset(x - 12, y + 10), Offset(x + 10, y + 2), lp);
+        c.drawLine(Offset(x + 12, y + 10), Offset(x - 10, y + 2), lp);
+        // flames
+        for (var i = 0; i < 3; i++) {
+          final f = sin(t * 9 + i * 2.1) * 3;
+          final h = 22.0 - i * 5 + f;
+          final w = 11.0 - i * 3;
+          final path = Path()
+            ..moveTo(x - w, y + 4)
+            ..quadraticBezierTo(x - w * 0.8, y - h * 0.5, x + f * 0.4, y - h)
+            ..quadraticBezierTo(x + w * 0.8, y - h * 0.5, x + w, y + 4)
+            ..close();
+          c.drawPath(
+              path,
+              _p(i == 0
+                  ? const Color(0xFFE65100)
+                  : (i == 1 ? const Color(0xFFFFA000) : const Color(0xFFFFEB3B))));
+        }
+        c.drawCircle(Offset(x, y - 2), 30,
+            _p(Color.fromARGB((30 + sin(t * 7) * 10).round(), 255, 180, 60)));
+        // smoke
+        for (var i = 0; i < 4; i++) {
+          final ph = (t * 0.35 + i * 0.25) % 1.0;
+          c.drawCircle(Offset(x + sin(ph * 6 + i) * 6 + ph * 10, y - 26 - ph * 55),
+              4 + ph * 9, _p(Color.fromARGB(((1 - ph) * 70).round(), 200, 200, 200)));
+        }
+        _flag(c, x + 34, y + 14, col, 46);
+        break;
+      case BuildKind.hut:
+        _shadow(c, x + 5, y + 14, 52, 18);
+        c.drawRect(Rect.fromLTWH(x - 17, y - 6, 34, 20), _p(const Color(0xFF8D6E4A)));
+        for (var i = 0; i < 5; i++) {
+          c.drawLine(Offset(x - 17 + i * 8.5, y - 6), Offset(x - 17 + i * 8.5, y + 14),
+              _stroke(const Color(0xFF6D5235), 1));
+        }
+        final roof = Path()
+          ..moveTo(x - 24, y - 2)
+          ..lineTo(x, y - 32)
+          ..lineTo(x + 24, y - 2)
+          ..close();
+        c.drawPath(roof, _p(const Color(0xFFC9A24E)));
+        final rs = _stroke(const Color(0xFF9E7B32), 1.2);
+        for (var i = 1; i < 5; i++) {
+          c.drawLine(Offset(x, y - 32), Offset(x - 24 + i * 9.6, y - 2), rs);
+        }
+        c.drawPath(roof, _stroke(const Color(0xFF7A5C22), 1.5));
+        c.drawRRect(
+            RRect.fromRectAndCorners(Rect.fromLTWH(x - 5, y + 2, 10, 12),
+                topLeft: const Radius.circular(5), topRight: const Radius.circular(5)),
+            _p(const Color(0xFF2B1D10)));
+        c.drawRect(Rect.fromLTWH(x - 17, y + 12, 34, 2), _p(col));
+        break;
+      case BuildKind.storage:
+        _shadow(c, x + 4, y + 16, 54, 16);
+        c.drawRect(Rect.fromLTWH(x - 21, y + 4, 42, 10), _p(const Color(0xFF6D4C2F)));
+        for (final o in [const Offset(-14, -6), const Offset(2, -6), const Offset(-6, -18)]) {
+          final r = Rect.fromLTWH(x + o.dx, y + o.dy, 13, 12);
+          c.drawRect(r, _p(const Color(0xFFA67C4E)));
+          c.drawRect(r, _stroke(const Color(0xFF5D4027), 1.2));
+          c.drawLine(r.topLeft, r.bottomRight, _stroke(const Color(0xFF5D4027), 1));
+        }
+        c.drawOval(Rect.fromLTWH(x + 13, y - 6, 10, 13), _p(const Color(0xFFD9C08A)));
+        c.drawLine(Offset(x - 22, y + 4), Offset(x - 22, y - 24), _stroke(const Color(0xFF5D4027), 2));
+        c.drawLine(Offset(x + 22, y + 4), Offset(x + 22, y - 24), _stroke(const Color(0xFF5D4027), 2));
+        c.drawRect(Rect.fromLTWH(x - 25, y - 28, 50, 6), _p(const Color(0xFFB08A4A)));
+        c.drawRect(Rect.fromLTWH(x - 25, y - 23, 50, 2), _p(col));
+        break;
+      case BuildKind.tent:
+        _shadow(c, x + 5, y + 20, 70, 20);
+        final tent = Path()
+          ..moveTo(x - 30, y + 18)
+          ..lineTo(x, y - 30)
+          ..lineTo(x + 30, y + 18)
+          ..close();
+        c.drawPath(tent, _p(const Color(0xFFCDB48A)));
+        final side = Path()
+          ..moveTo(x, y - 30)
+          ..lineTo(x + 30, y + 18)
+          ..lineTo(x + 8, y + 18)
+          ..close();
+        c.drawPath(side, _p(const Color(0xFFAE9466)));
+        final st = _stroke(const Color(0xFF8A7148), 1);
+        for (var i = 1; i < 4; i++) {
+          c.drawLine(Offset(x - 30 + i * 7.5, y + 18 - i * 12), Offset(x + 30 - i * 7.5, y + 18 - i * 12), st);
+        }
+        final door = Path()
+          ..moveTo(x - 8, y + 18)
+          ..lineTo(x, y - 2)
+          ..lineTo(x + 8, y + 18)
+          ..close();
+        c.drawPath(door, _p(const Color(0xFF3B2A1A)));
+        final pole = _stroke(const Color(0xFF4E3620), 2.2);
+        c.drawLine(Offset(x - 5, y - 38), Offset(x + 4, y - 24), pole);
+        c.drawLine(Offset(x + 5, y - 38), Offset(x - 4, y - 24), pole);
+        c.drawRect(Rect.fromLTWH(x - 30, y + 14, 60, 3), _p(col));
+        // spear rack
+        for (var i = 0; i < 3; i++) {
+          c.drawLine(Offset(x + 30 + i * 4, y + 18), Offset(x + 26 + i * 4, y - 8),
+              _stroke(const Color(0xFF6D4C2F), 1.5));
+          c.drawLine(Offset(x + 26 + i * 4, y - 8), Offset(x + 25 + i * 4, y - 13),
+              _stroke(const Color(0xFFB0B0B0), 2));
+        }
+        _flag(c, x - 2, y - 30, col, 18);
+        break;
+      case BuildKind.farm:
+        final rect = Rect.fromCenter(center: Offset(x, y), width: 50, height: 50);
+        c.drawRect(rect, _p(const Color(0xFF7A5634)));
+        final grow = (amount / 600).clamp(0.0, 1.0);
+        for (var i = 0; i < 6; i++) {
+          final ry = rect.top + 5 + i * 8;
+          c.drawLine(Offset(rect.left + 3, ry), Offset(rect.right - 3, ry),
+              _stroke(const Color(0xFF5E3F22), 2));
+          for (var j = 0; j < 7; j++) {
+            final px = rect.left + 5 + j * 6.5;
+            final h = 2 + 5 * grow;
+            c.drawLine(Offset(px, ry), Offset(px + sin(t * 2 + j + i) * 0.8, ry - h),
+                _stroke(grow > 0.5 ? const Color(0xFFD4B13A) : const Color(0xFF7FB04A), 1.4));
+          }
+        }
+        c.drawRect(rect, _stroke(const Color(0xFF8B6A3E), 2));
+        c.drawRect(Rect.fromLTWH(rect.left, rect.bottom - 2, 50, 2), _p(col));
+        break;
+      case BuildKind.tower:
+        _shadow(c, x + 6, y + 18, 44, 14);
+        final post = _stroke(const Color(0xFF6D4C2F), 3);
+        c.drawLine(Offset(x - 14, y + 16), Offset(x - 10, y - 30), post);
+        c.drawLine(Offset(x + 14, y + 16), Offset(x + 10, y - 30), post);
+        final cross = _stroke(const Color(0xFF8B6A3E), 1.5);
+        c.drawLine(Offset(x - 13, y + 8), Offset(x + 11, y - 18), cross);
+        c.drawLine(Offset(x + 13, y + 8), Offset(x - 11, y - 18), cross);
+        for (var i = 0; i < 5; i++) {
+          c.drawLine(Offset(x - 2, y + 14 - i * 9), Offset(x + 3, y + 14 - i * 9),
+              _stroke(const Color(0xFFA67C4E), 1.5));
+        }
+        c.drawRect(Rect.fromLTWH(x - 17, y - 36, 34, 8), _p(const Color(0xFF8D6E4A)));
+        c.drawRect(Rect.fromLTWH(x - 17, y - 30, 34, 2), _p(col));
+        final roof = Path()
+          ..moveTo(x - 20, y - 36)
+          ..lineTo(x, y - 54)
+          ..lineTo(x + 20, y - 36)
+          ..close();
+        c.drawPath(roof, _p(const Color(0xFFC9A24E)));
+        c.drawPath(roof, _stroke(const Color(0xFF7A5C22), 1.2));
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- birimler
+
+  static const List<Color> _skins = [
+    Color(0xFFE0B48A),
+    Color(0xFFC68E5E),
+    Color(0xFF9C6A44),
+    Color(0xFFEFC9A0),
+  ];
+  static const List<Color> _hairs = [
+    Color(0xFF3B2416),
+    Color(0xFF1E1410),
+    Color(0xFF6B4423),
+    Color(0xFF8A5A2B),
+  ];
+
+  void _drawUnit(Canvas c, Unit u) {
+    final x = u.x, y = u.y;
+    final col = teamColor(u.team);
+    final female = u.name == 'Havva' || (u.name == null && u.kind == UnitKind.villager && u.id.isOdd);
+    final skin = _skins[u.id % _skins.length];
+    final hair = _hairs[(u.id ~/ 3) % _hairs.length];
+
+    if (sel.contains(u.id)) {
+      c.drawOval(Rect.fromCenter(center: Offset(x, y + 10), width: 28, height: 12),
+          _stroke(const Color(0xFFFFEB3B), 2));
+    }
+    _shadow(c, x, y + 10, 20, 7);
+
+    c.save();
+    c.translate(x, y);
+    c.scale(u.face, 1);
+
+    final ph = u.walk * 0.22;
+    final legA = u.moving ? sin(ph) * 4 : 0.0;
+    final bob = u.moving ? (cos(ph * 2).abs() * -1.2) : 0.0;
+    final leg = _stroke(const Color(0xFF4A3424), 2.6);
+    c.drawLine(Offset(-2, 3 + bob), Offset(-2 + legA, 10), leg);
+    c.drawLine(Offset(2, 3 + bob), Offset(2 - legA, 10), leg);
+
+    // cargo on back
+    if (u.cargo > 0) {
+      final cc = u.cargoType == ResType.food
+          ? const Color(0xFFC62828)
+          : (u.cargoType == ResType.wood ? const Color(0xFF8D6E63) : const Color(0xFF9E9E9E));
+      c.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromLTWH(-10, -7 + bob, 6, 9), const Radius.circular(2)),
+          _p(cc));
+    }
+
+    // body
+    final body = RRect.fromRectAndRadius(
+        Rect.fromLTWH(-5.5, -7 + bob, 11, 11), const Radius.circular(3.5));
+    final tunic = u.kind == UnitKind.villager
+        ? (female ? const Color(0xFFB08968) : const Color(0xFF9C7A54))
+        : const Color(0xFF6D5A44);
+    c.drawRRect(body, _p(tunic));
+    c.drawRect(Rect.fromLTWH(-5.5, -2 + bob, 11, 2.5), _p(col));
+    if (u.kind != UnitKind.villager) {
+      c.drawRect(Rect.fromLTWH(-5.5, -7 + bob, 11, 3), _p(col));
+    }
+
+    // head
+    final hy = -11.5 + bob;
+    if (female) {
+      c.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromLTWH(-5, hy - 4, 8, 12), const Radius.circular(4)),
+          _p(hair));
+    }
+    c.drawCircle(Offset(0, hy), 4.4, _p(skin));
+    c.drawArc(Rect.fromCircle(center: Offset(0, hy - 0.6), radius: 4.7), pi, pi, true,
+        _p(hair));
+    c.drawCircle(Offset(2.2, hy + 0.2), 0.7, _p(const Color(0xFF1A1A1A)));
+    if (!female && (u.name == 'Adem' || u.kind != UnitKind.villager || u.id % 4 == 0)) {
+      c.drawArc(Rect.fromCircle(center: Offset(0.5, hy + 1.5), radius: 3.6), 0.1, pi - 0.2,
+          true, _p(hair));
+    }
+    if (u.kind == UnitKind.spearman) {
+      c.drawArc(Rect.fromCircle(center: Offset(0, hy - 1), radius: 5), pi, pi, true,
+          _p(const Color(0xFF8D6E4A)));
+    }
+
+    // arm + tool
+    final swing = u.working ? sin(t * (u.kind == UnitKind.villager ? 9 : 7)) : 0.0;
+    final shoulder = Offset(2.5, -5 + bob);
+    if (u.kind == UnitKind.villager) {
+      final a = -0.4 + swing * 1.0;
+      final hand = shoulder + Offset(cos(a) * 7, sin(a) * 7 + 3);
+      c.drawLine(shoulder, hand, _stroke(skin, 2.2));
+      if (u.working || u.cargo > 0) {
+        if (u.state == UState.build) {
+          _hammer(c, hand, a);
+        } else if (u.cargoType == ResType.wood) {
+          _axe(c, hand, a);
+        } else if (u.cargoType == ResType.stone) {
+          _pick(c, hand, a);
+        } else {
+          c.drawOval(Rect.fromCenter(center: hand + const Offset(1, 2), width: 7, height: 5),
+              _p(const Color(0xFFB98A4E)));
+        }
+      }
+    } else if (u.kind == UnitKind.spearman) {
+      final thrust = u.working ? max(0.0, swing) * 5 : 0.0;
+      final hand = shoulder + Offset(4 + thrust, 2);
+      c.drawLine(shoulder, hand, _stroke(skin, 2.2));
+      c.drawLine(hand + const Offset(-10, 4), hand + const Offset(14, -6),
+          _stroke(const Color(0xFF6D4C2F), 1.8));
+      final tip = Path()
+        ..moveTo(hand.dx + 14, hand.dy - 9)
+        ..lineTo(hand.dx + 20, hand.dy - 8.5)
+        ..lineTo(hand.dx + 15, hand.dy - 4)
+        ..close();
+      c.drawPath(tip, _p(const Color(0xFFBDBDBD)));
+      c.drawOval(Rect.fromCenter(center: Offset(-4, -2 + bob), width: 7, height: 11), _p(col));
+      c.drawOval(Rect.fromCenter(center: Offset(-4, -2 + bob), width: 7, height: 11),
+          _stroke(const Color(0xFF5D4027), 1));
+    } else {
+      final hand = shoulder + const Offset(6, 0);
+      c.drawLine(shoulder, hand, _stroke(skin, 2.2));
+      c.drawArc(Rect.fromCenter(center: hand + const Offset(-1, 0), width: 10, height: 18),
+          -pi / 2, pi, false, _stroke(const Color(0xFF6D4C2F), 1.8));
+      final draw = u.working ? (swing + 1) * 1.5 : 0.0;
+      c.drawLine(hand + const Offset(-1, -9), hand + Offset(-1 - draw, 0),
+          _stroke(const Color(0xFFE0E0E0), 0.6));
+      c.drawLine(hand + Offset(-1 - draw, 0), hand + const Offset(-1, 9),
+          _stroke(const Color(0xFFE0E0E0), 0.6));
+      c.drawRect(Rect.fromLTWH(-7, -9 + bob, 3, 9), _p(const Color(0xFF6D4C2F)));
+    }
+
+    c.restore();
+
+    if (u.hitT > 0) {
+      c.drawCircle(Offset(x, y - 3), 11, _p(const Color(0x66FF1744)));
+    }
+    if (u.hp < u.maxHp) {
+      _bar(c, x, y - 24, 22, u.hp / u.maxHp, const Color(0xFF66BB6A));
+    }
+    if (u.name != null) {
+      _text(c, u.name!, 10, Offset(x, y - 30), bold: true);
+    }
+  }
+
+  void _axe(Canvas c, Offset hand, double a) {
+    final dir = Offset(cos(a - 1.2), sin(a - 1.2));
+    final end = hand + dir * 9;
+    c.drawLine(hand, end, _stroke(const Color(0xFF6D4C2F), 1.8));
+    c.drawCircle(end, 2.6, _p(const Color(0xFF9E9E9E)));
+  }
+
+  void _pick(Canvas c, Offset hand, double a) {
+    final dir = Offset(cos(a - 1.2), sin(a - 1.2));
+    final end = hand + dir * 9;
+    c.drawLine(hand, end, _stroke(const Color(0xFF6D4C2F), 1.8));
+    final n = Offset(-dir.dy, dir.dx);
+    c.drawLine(end - n * 4, end + n * 4, _stroke(const Color(0xFF9E9E9E), 1.8));
+  }
+
+  void _hammer(Canvas c, Offset hand, double a) {
+    final dir = Offset(cos(a - 1.2), sin(a - 1.2));
+    final end = hand + dir * 7;
+    c.drawLine(hand, end, _stroke(const Color(0xFF6D4C2F), 1.6));
+    c.drawRect(Rect.fromCenter(center: end, width: 4.5, height: 4.5),
+        _p(const Color(0xFF8A8A8A)));
+  }
+
+  void _drawArrow(Canvas c, Proj p) {
+    final k = (1 - p.life / p.total).clamp(0.0, 1.0);
+    final x = p.x1 + (p.x2 - p.x1) * k;
+    final y = p.y1 + (p.y2 - p.y1) * k - sin(k * pi) * 18;
+    final dx = p.x2 - p.x1, dy = p.y2 - p.y1;
+    final d = sqrt(dx * dx + dy * dy);
+    if (d < 1) return;
+    final ux = dx / d, uy = dy / d;
+    c.drawLine(Offset(x - ux * 9, y - uy * 9), Offset(x, y),
+        _stroke(const Color(0xFF5D4027), 1.6));
+    c.drawCircle(Offset(x, y), 1.4, _p(const Color(0xFFBDBDBD)));
+  }
+
+  @override
+  bool shouldRepaint(covariant WorldPainter oldDelegate) => true;
+}
+
+class MiniPainter extends CustomPainter {
+  final Game g;
+  final double camX, camY, vw, vh, side;
+  MiniPainter(this.g, this.camX, this.camY, this.vw, this.vh, this.side);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = side / worldW;
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF4C6B38));
+    for (final e in g.ents.values) {
+      if (e.dead) continue;
+      if (!g.known(e.x, e.y)) continue;
+      if (e is Unit && e.team != Team.player && !g.seen(e.x, e.y)) continue;
+      final o = Offset(e.x * k, e.y * k);
+      if (e is ResNode) {
+        final col = e.type == ResType.wood
+            ? const Color(0xFF2E5E2E)
+            : (e.type == ResType.food ? const Color(0xFFE57373) : const Color(0xFFBDBDBD));
+        canvas.drawRect(Rect.fromCenter(center: o, width: 1.6, height: 1.6),
+            Paint()..color = col);
+      } else if (e is Building) {
+        canvas.drawRect(
+            Rect.fromCenter(center: o, width: 5, height: 5),
+            Paint()
+              ..color = e.team == Team.player
+                  ? const Color(0xFF64B5F6)
+                  : const Color(0xFFFF5252));
+      } else if (e is Unit) {
+        canvas.drawCircle(
+            o,
+            1.8,
+            Paint()
+              ..color = e.team == Team.player
+                  ? const Color(0xFF90CAF9)
+                  : const Color(0xFFFF8A80));
+      }
+    }
+    final cs = fogCell * k;
+    final dark = Paint()..color = const Color(0xFF0D0F0A);
+    final dim = Paint()..color = const Color(0x66000000);
+    for (var cy = 0; cy < fogN; cy++) {
+      for (var cx = 0; cx < fogN; cx++) {
+        final i = cy * fogN + cx;
+        if (g.visible[i]) continue;
+        canvas.drawRect(Rect.fromLTWH(cx * cs, cy * cs, cs + 0.3, cs + 0.3),
+            g.explored[i] ? dim : dark);
+      }
+    }
+    canvas.drawRect(
+        Rect.fromLTWH(camX * k, camY * k, vw * k, vh * k),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant MiniPainter oldDelegate) => true;
+}
