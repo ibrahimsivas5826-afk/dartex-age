@@ -9,7 +9,7 @@ enum UnitKind { villager, spearman, archer, horseman, ram, deer, wolf }
 bool isAnimal(UnitKind k) => k == UnitKind.deer || k == UnitKind.wolf;
 bool isSoldier(UnitKind k) => k != UnitKind.villager && !isAnimal(k);
 
-enum BuildKind { hearth, hut, storage, tent, farm, tower, smith }
+enum BuildKind { hearth, hut, storage, tent, farm, tower, smith, temple }
 
 enum Tech { axe, basket, pick, armor, bronzeTip }
 
@@ -67,6 +67,7 @@ enum UState { idle, move, gather, returning, build, attack, attackMove }
 const double worldW = 2600;
 const double worldH = 2600;
 const double cargoCap = 12;
+const double templeRange = 170;
 const double homeX = 450;
 const double homeY = 2150;
 
@@ -119,6 +120,7 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.farm: BuildStats('Tarla', 50, 120, 12, 60, 0, 2, 0),
   BuildKind.tower: BuildStats('Gözcü Kulesi', 40, 450, 30, 80, 80, 3, 0),
   BuildKind.smith: BuildStats('Demirci', 48, 300, 22, 100, 0, 2, 0),
+  BuildKind.temple: BuildStats('İbadethane', 56, 500, 35, 120, 60, 2, 0),
 };
 
 class Entity {
@@ -126,6 +128,7 @@ class Entity {
   final Team team;
   double x, y, hp, maxHp, radius;
   double hitT = 0;
+  double healT = 0;
   Entity(this.id, this.team, this.x, this.y, this.hp, this.radius)
       : maxHp = hp;
   bool get dead => hp <= 0;
@@ -747,6 +750,7 @@ class Game {
     floats.removeWhere((f) => f.life <= 0);
     for (final e in ents.values) {
       if (e.hitT > 0) e.hitT -= dt;
+      if (e.healT > 0) e.healT -= dt;
     }
     _fogTimer -= dt;
     if (_fogTimer <= 0) {
@@ -839,6 +843,23 @@ class Game {
 
   void _updateBuilding(Building b, double dt) {
     if (!b.built) return;
+    if (b.kind == BuildKind.temple) {
+      b.cooldown -= dt;
+      if (b.cooldown <= 0) {
+        b.cooldown = 1;
+        for (final e in ents.values) {
+          if (e is Unit &&
+              !e.dead &&
+              e.team == b.team &&
+              e.kind != UnitKind.ram &&
+              e.hp < e.maxHp &&
+              _d(b.x, b.y, e.x, e.y) <= templeRange) {
+            e.hp = min(e.maxHp, e.hp + 4);
+            e.healT = 0.7;
+          }
+        }
+      }
+    }
     if (b.kind == BuildKind.tower) {
       b.cooldown = max(0.0, b.cooldown - dt);
       if (b.cooldown <= 0) {
@@ -1202,7 +1223,11 @@ class Game {
       return;
     }
     if (b.built) {
-      _afterBuild(u, b);
+      if (b.hp < b.maxHp) {
+        _repair(u, b, dt);
+      } else {
+        _afterBuild(u, b);
+      }
       return;
     }
     if (_moveToward(u, b.x, b.y, dt, b.radius + u.radius + 4)) {
@@ -1217,6 +1242,27 @@ class Game {
         b.hp = b.maxHp;
         if (b.kind == BuildKind.farm) b.amount = 600;
       }
+    }
+  }
+
+  void _repair(Unit u, Building b, double dt) {
+    if (!_moveToward(u, b.x, b.y, dt, b.radius + u.radius + 4)) return;
+    u.working = true;
+    if ((b.x - u.x).abs() > 1) u.face = b.x > u.x ? 1 : -1;
+    final s = buildStats[b.kind]!;
+    final gain = min(b.maxHp - b.hp, b.maxHp * dt / (s.buildTime * 2));
+    final cost = gain * 0.03;
+    final f = fac[u.team]!;
+    if (f.wood < cost) {
+      if (u.team == Team.player && messageTimer <= 0) say('Tamir için odun yok');
+      u.state = UState.idle;
+      return;
+    }
+    f.wood -= cost;
+    b.hp += gain;
+    if (b.hp >= b.maxHp) {
+      b.hp = b.maxHp;
+      _afterBuild(u, b);
     }
   }
 
@@ -1287,6 +1333,27 @@ class Game {
         f.popCap < 60 &&
         vills.isNotEmpty) {
       _botBuild(BuildKind.hut, hearth, vills);
+    }
+
+    if (f.age >= 2 &&
+        vills.length >= 10 &&
+        findBuilding(Team.enemy, BuildKind.temple) == null &&
+        !ents.values.any((e) =>
+            e is Building && e.team == Team.enemy && e.kind == BuildKind.temple)) {
+      _botBuild(BuildKind.temple, hearth, vills);
+    }
+    if (hearth.built && hearth.hp < hearth.maxHp * 0.6) {
+      var repairing = 0;
+      for (final v in vills) {
+        if (v.state == UState.build && v.targetId == hearth.id) repairing++;
+      }
+      for (final v in vills) {
+        if (repairing >= 3) break;
+        if (v.state != UState.build) {
+          orderBuild(v, hearth);
+          repairing++;
+        }
+      }
     }
 
     if (tent == null &&

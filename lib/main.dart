@@ -60,6 +60,8 @@ class MenuPage extends StatelessWidget {
             '• İnsan seçiliyken alttan Kulübe, Depo, Savaş Çadırı kur. '
             'Yeri seçmek için haritayı kaydır, ortadaki işaret binanın yeri olur, sonra "İnşa Et"e bas.\n'
             '• Savaş Çadırı\'nda Mızraklı, Okçu, Atlı ve Koçbaşı üretilir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
+            '• Binan hasar alırsa köylüleri seçip binaya dokun: çekiçle tamir ederler (biraz odun harcar).\n'
+            '• İbadethane (Tarım Çağı) yakınındaki yaralı askerleri ve köylüleri iyileştirir.\n'
             '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
             '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
             '• Nüfus dolunca Kulübe yap.\n\n'
@@ -223,15 +225,17 @@ class _GamePageState extends State<GamePage>
 
   void _clampCam() {
     final vw = view.width / zoom, vh = view.height / zoom;
-    if (vw >= worldW) {
+    final mx = placing != null ? max(0.0, vw / 2 - 30) : 0.0;
+    final my = placing != null ? max(0.0, vh / 2 - 30) : 0.0;
+    if (vw >= worldW + 2 * mx) {
       camX = (worldW - vw) / 2;
     } else {
-      camX = camX.clamp(0.0, worldW - vw).toDouble();
+      camX = camX.clamp(-mx, worldW - vw + mx).toDouble();
     }
-    if (vh >= worldH) {
+    if (vh >= worldH + 2 * my) {
       camY = (worldH - vh) / 2;
     } else {
-      camY = camY.clamp(0.0, worldH - vh).toDouble();
+      camY = camY.clamp(-my, worldH - vh + my).toDouble();
     }
   }
 
@@ -319,6 +323,13 @@ class _GamePageState extends State<GamePage>
           for (final u in villagers) {
             game.orderBuild(u, hit);
           }
+          return;
+        }
+        if (hit.kind != BuildKind.farm && hit.hp < hit.maxHp) {
+          for (final u in villagers) {
+            game.orderBuild(u, hit);
+          }
+          _toast('${villagers.length} köylü tamire gidiyor');
           return;
         }
         if (hit.kind == BuildKind.farm) {
@@ -749,6 +760,11 @@ class _GamePageState extends State<GamePage>
         info = 'Yakındaki düşmanlara ok atar';
       } else if (b.kind == BuildKind.smith) {
         info = 'Geliştirmeler burada araştırılır';
+      } else if (b.kind == BuildKind.temple) {
+        info = 'Yakındaki birimleri iyileştirir';
+      }
+      if (b.built && b.hp < b.maxHp && b.queue.isEmpty) {
+        info = 'Hasarlı! Köylü seçip binaya dokun: tamir eder';
       }
       return Row(
         children: [
@@ -800,6 +816,7 @@ class _GamePageState extends State<GamePage>
           BuildKind.farm,
           BuildKind.tower,
           BuildKind.smith,
+          BuildKind.temple,
         ]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;

@@ -414,6 +414,10 @@ class WorldPainter extends CustomPainter {
       c.drawCircle(Offset(b.x, b.y - 8), s.size * 0.45,
           _p(const Color(0x33FF5252)));
     }
+    if (sel.contains(b.id) && b.kind == BuildKind.temple && b.built) {
+      c.drawCircle(Offset(b.x, b.y), templeRange, _p(const Color(0x1866FF88)));
+      c.drawCircle(Offset(b.x, b.y), templeRange, _stroke(const Color(0x8866FF88), 1.5));
+    }
     if (sel.contains(b.id)) {
       c.drawOval(
           Rect.fromCenter(
@@ -605,6 +609,27 @@ class WorldPainter extends CustomPainter {
         c.drawRect(Rect.fromLTWH(x + 6, y + 10, 6, 6), _p(const Color(0xFF3A3A3A)));
         c.drawRect(Rect.fromLTWH(x - 22, y + 14, 44, 2), _p(col));
         break;
+      case BuildKind.temple:
+        _shadow(c, x + 5, y + 22, 76, 22);
+        final glowA = ((sin(t * 2) + 1) / 2 * 40 + 20).round();
+        c.drawCircle(Offset(x, y - 6), 40, _p(Color.fromARGB(glowA, 255, 240, 180)));
+        c.drawRect(Rect.fromLTWH(x - 30, y + 12, 60, 8), _p(const Color(0xFFB8AE98)));
+        c.drawRect(Rect.fromLTWH(x - 26, y + 6, 52, 7), _p(const Color(0xFFCFC6B0)));
+        c.drawRect(Rect.fromLTWH(x - 22, y - 16, 44, 22), _p(const Color(0xFFE6DFCC)));
+        for (var i = 0; i < 4; i++) {
+          c.drawRect(Rect.fromLTWH(x - 20 + i * 12.5, y - 16, 4, 22), _p(const Color(0xFFF5F0E2)));
+        }
+        c.drawRRect(
+            RRect.fromRectAndCorners(Rect.fromLTWH(x - 5, y - 6, 10, 12),
+                topLeft: const Radius.circular(5), topRight: const Radius.circular(5)),
+            _p(const Color(0xFF5D4A30)));
+        c.drawArc(Rect.fromCenter(center: Offset(x, y - 16), width: 40, height: 34), pi, pi,
+            true, _p(const Color(0xFFD9CDAA)));
+        c.drawArc(Rect.fromCenter(center: Offset(x - 5, y - 20), width: 16, height: 14), pi,
+            pi * 0.6, true, _p(const Color(0x55FFFFFF)));
+        c.drawCircle(Offset(x, y - 36), 3.5, _p(const Color(0xFFFFD54F)));
+        c.drawRect(Rect.fromLTWH(x - 30, y + 18, 60, 2), _p(col));
+        break;
       case BuildKind.tower:
         _shadow(c, x + 6, y + 18, 44, 14);
         final post = _stroke(const Color(0xFF6D4C2F), 3);
@@ -775,6 +800,7 @@ class WorldPainter extends CustomPainter {
     if (u.hp < u.maxHp) {
       _bar(c, x, y - 24, 22, u.hp / u.maxHp, const Color(0xFF66BB6A));
     }
+    _healMark(c, u, y - 28);
     if (u.name != null) {
       _text(c, u.name!, 10, Offset(x, y - 30), bold: true);
     }
@@ -886,6 +912,16 @@ class WorldPainter extends CustomPainter {
     if (u.hp < u.maxHp) {
       _bar(c, x, y - 30, 26, u.hp / u.maxHp, const Color(0xFF66BB6A));
     }
+    _healMark(c, u, y - 34);
+  }
+
+  void _healMark(Canvas c, Entity e, double top) {
+    if (e.healT <= 0) return;
+    final k = (e.healT / 0.7).clamp(0.0, 1.0);
+    final o = Offset(e.x + 9, top - (1 - k) * 8);
+    final p = _stroke(Color.fromARGB((k * 255).round(), 105, 240, 120), 2.4);
+    c.drawLine(o - const Offset(4, 0), o + const Offset(4, 0), p);
+    c.drawLine(o - const Offset(0, 4), o + const Offset(0, 4), p);
   }
 
   void _axe(Canvas c, Offset hand, double a) {
