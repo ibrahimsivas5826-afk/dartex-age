@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -23,9 +24,91 @@ class WorldPainter extends CustomPainter {
   final BuildKind? ghostKind;
   final bool ghostOk;
   final Rect? box;
+  final ui.Image? fogImg;
 
   WorldPainter(this.g, this.camX, this.camY, this.zoom, this.sel, this.ghost,
-      this.ghostKind, this.ghostOk, this.box);
+      this.ghostKind, this.ghostOk, this.box, this.fogImg);
+
+  static ui.Image? _groundImg;
+  static const double _gScale = 0.25;
+
+  static ui.Image _bakeGround() {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(_gScale);
+    final r = Random(11);
+    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
+        Paint()..color = const Color(0xFF6A8E48));
+    const tones = [
+      Color(0x30FFF3B0),
+      Color(0x302E5A1E),
+      Color(0x28A8C868),
+      Color(0x1E1E3A12),
+      Color(0x22C9B370),
+    ];
+    for (var i = 0; i < 420; i++) {
+      final rad = 60 + r.nextDouble() * 200;
+      c.drawCircle(
+          Offset(r.nextDouble() * worldW, r.nextDouble() * worldH),
+          rad,
+          Paint()
+            ..color = tones[r.nextInt(tones.length)]
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, rad * 0.45));
+    }
+    for (var i = 0; i < 45; i++) {
+      final rad = 40 + r.nextDouble() * 70;
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(r.nextDouble() * worldW, r.nextDouble() * worldH),
+              width: rad * 2.2,
+              height: rad * 1.4),
+          Paint()
+            ..color = const Color(0x40957249)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, rad * 0.4));
+    }
+    final dirt = Paint()
+      ..color = const Color(0x55957249)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 26
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    for (final h in const [
+      Offset(homeX, homeY),
+      Offset(worldW - homeX, worldH - homeY),
+    ]) {
+      c.drawCircle(
+          h,
+          190,
+          Paint()
+            ..color = const Color(0x66957249)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 60));
+      for (var k = 0; k < 4; k++) {
+        final a = r.nextDouble() * 2 * pi;
+        final path = Path()..moveTo(h.dx, h.dy);
+        var p = h;
+        var ang = a;
+        for (var s = 0; s < 8; s++) {
+          ang += (r.nextDouble() - 0.5) * 0.7;
+          p = p + Offset(cos(ang), sin(ang)) * 90;
+          path.lineTo(p.dx, p.dy);
+        }
+        c.drawPath(path, dirt);
+      }
+    }
+    final edge = Paint()
+      ..shader = ui.Gradient.radial(
+        const Offset(worldW / 2, worldH / 2),
+        worldW * 0.75,
+        const [Color(0x00000000), Color(0x00000000), Color(0x55000000)],
+        const [0, 0.75, 1],
+      );
+    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH), edge);
+    final pic = rec.endRecording();
+    final img = pic.toImageSync(
+        (worldW * _gScale).round(), (worldH * _gScale).round());
+    pic.dispose();
+    return img;
+  }
 
   static final Map<String, TextPainter> _tp = {};
   static final List<_Deco> _decos = _makeDecos();
@@ -186,6 +269,15 @@ class WorldPainter extends CustomPainter {
     }
     canvas.restore();
 
+    final vig = Paint()
+      ..shader = ui.Gradient.radial(
+        Offset(size.width / 2, size.height / 2),
+        size.longestSide * 0.62,
+        const [Color(0x00000000), Color(0x00000000), Color(0x50000000)],
+        const [0, 0.6, 1],
+      );
+    canvas.drawRect(Offset.zero & size, vig);
+
     if (box != null) {
       canvas.drawRect(box!, _p(const Color(0x2200FF88)));
       canvas.drawRect(box!, _stroke(const Color(0xFF00FF88), 2));
@@ -195,28 +287,26 @@ class WorldPainter extends CustomPainter {
   // ---------------------------------------------------------------- zemin
 
   void _ground(Canvas c, Rect view) {
-    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
-        _p(const Color(0xFF6B8E4A)));
+    _groundImg ??= _bakeGround();
+    final gi = _groundImg!;
+    c.drawImageRect(
+        gi,
+        Rect.fromLTWH(0, 0, gi.width.toDouble(), gi.height.toDouble()),
+        const Rect.fromLTWH(0, 0, worldW, worldH),
+        Paint()..filterQuality = FilterQuality.low);
     for (final d in _decos) {
       if (!view.inflate(150).contains(Offset(d.x, d.y))) continue;
       switch (d.kind) {
         case 0:
-          c.drawCircle(Offset(d.x, d.y), d.s,
-              _p((d.x.toInt() % 2 == 0)
-                  ? const Color(0x1A2E4A1A)
-                  : const Color(0x14C8E0A0)));
-          break;
         case 1:
-          c.drawOval(
-              Rect.fromCenter(
-                  center: Offset(d.x, d.y), width: d.s * 2, height: d.s * 1.2),
-              _p(const Color(0x229C7A4A)));
           break;
         case 2:
-          final p = _stroke(const Color(0x66476B2E), 1.4);
-          c.drawLine(Offset(d.x, d.y), Offset(d.x - 2, d.y - d.s), p);
-          c.drawLine(Offset(d.x, d.y), Offset(d.x + 2, d.y - d.s * 0.8), p);
-          c.drawLine(Offset(d.x, d.y), Offset(d.x, d.y - d.s * 1.1), p);
+          final sw = sin(t * 1.5 + d.x * 0.05) * 1.2;
+          final p = _stroke(const Color(0x88476B2E), 1.4);
+          final p2 = _stroke(const Color(0x669CC46A), 1.0);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x - 2 + sw, d.y - d.s), p);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x + 2 + sw, d.y - d.s * 0.8), p2);
+          c.drawLine(Offset(d.x, d.y), Offset(d.x + sw, d.y - d.s * 1.1), p);
           break;
         case 3:
           c.drawCircle(Offset(d.x, d.y), 1.8,
@@ -228,17 +318,37 @@ class WorldPainter extends CustomPainter {
           c.drawCircle(Offset(d.x, d.y), 1.6, _p(const Color(0x667A7A6A)));
       }
     }
-    for (final e in g.ents.values) {
-      if (e is Building && e.kind == BuildKind.hearth && !e.dead) {
-        c.drawCircle(Offset(e.x, e.y), 150, _p(const Color(0x229C7A4A)));
-        c.drawCircle(Offset(e.x, e.y), 95, _p(const Color(0x229C7A4A)));
-      }
-    }
     c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
         _stroke(const Color(0xFF3B2A14), 8));
   }
 
+  void _clouds(Canvas c, Rect view) {
+    for (var i = 0; i < 7; i++) {
+      final span = worldW + 900;
+      final cx = (i * 517.0 + t * (9 + i * 1.3)) % span - 450;
+      final cy = (i * 389.0 + 260) % worldH;
+      final o = Offset(cx, cy + sin(t * 0.05 + i) * 40);
+      if (!view.inflate(300).contains(o)) continue;
+      final p = Paint()
+        ..color = const Color(0x1C102008)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 45);
+      c.drawOval(Rect.fromCenter(center: o, width: 340, height: 170), p);
+      c.drawOval(
+          Rect.fromCenter(center: o + const Offset(120, 30), width: 220, height: 120), p);
+    }
+  }
+
   void _fog(Canvas c, Rect view) {
+    _clouds(c, view);
+    final fi = fogImg;
+    if (fi != null) {
+      c.drawImageRect(
+          fi,
+          Rect.fromLTWH(0, 0, fi.width.toDouble(), fi.height.toDouble()),
+          const Rect.fromLTWH(0, 0, fogN * fogCell, fogN * fogCell),
+          Paint()..filterQuality = FilterQuality.low);
+      return;
+    }
     final c0 = (view.left / fogCell).floor().clamp(0, fogN - 1);
     final c1 = (view.right / fogCell).floor().clamp(0, fogN - 1);
     final r0 = (view.top / fogCell).floor().clamp(0, fogN - 1);
@@ -282,6 +392,10 @@ class WorldPainter extends CustomPainter {
       }
     } else {
       final cx = x + sway;
+      final ol = _p(const Color(0xFF173A17));
+      c.drawCircle(Offset(cx, y - 18 * k), 17.5 * k, ol);
+      c.drawCircle(Offset(cx - 7 * k, y - 14 * k), 11.5 * k, ol);
+      c.drawCircle(Offset(cx + 7 * k, y - 15 * k), 11.5 * k, ol);
       c.drawCircle(Offset(cx, y - 18 * k), 16 * k, _p(const Color(0xFF2B5E2B)));
       c.drawCircle(
           Offset(cx - 7 * k, y - 14 * k), 10 * k, _p(const Color(0xFF2F6A2F)));
@@ -291,6 +405,14 @@ class WorldPainter extends CustomPainter {
           Offset(cx - 3 * k, y - 24 * k), 9 * k, _p(const Color(0xFF3F8A3B)));
       c.drawCircle(
           Offset(cx - 6 * k, y - 26 * k), 4 * k, _p(const Color(0x5592C76F)));
+      c.drawCircle(
+          Offset(cx + 6 * k, y - 20 * k), 3 * k, _p(const Color(0x3392C76F)));
+      if (r.id % 4 == 1) {
+        for (final o in const [Offset(-6, -16), Offset(5, -12), Offset(1, -22)]) {
+          c.drawCircle(Offset(cx + o.dx * k, y + o.dy * k), 1.8,
+              _p(const Color(0xFFD84C3A)));
+        }
+      }
     }
   }
 
@@ -410,9 +532,26 @@ class WorldPainter extends CustomPainter {
       _bar(c, b.x, b.y + s.size / 2 + 4, s.size, 1 - j.left / j.total,
           const Color(0xFF4FC3F7));
     }
-    if (b.hitT > 0) {
-      c.drawCircle(Offset(b.x, b.y - 8), s.size * 0.45,
-          _p(const Color(0x33FF5252)));
+    _hitSparks(c, b, b.y - 8);
+    if (b.built && b.hp < b.maxHp * 0.5) {
+      final fire = b.hp < b.maxHp * 0.25;
+      for (var i = 0; i < 3; i++) {
+        final ph = (t * 0.5 + i * 0.33 + b.id * 0.1) % 1.0;
+        c.drawCircle(
+            Offset(b.x - s.size * 0.2 + i * s.size * 0.2 + ph * 6, b.y - s.size * 0.3 - ph * 45),
+            3 + ph * 8,
+            _p(Color.fromARGB(((1 - ph) * 110).round(), 60, 55, 50)));
+      }
+      if (fire) {
+        final f = sin(t * 10 + b.id) * 2;
+        final fx = b.x + s.size * 0.15, fy = b.y - s.size * 0.15;
+        final path = Path()
+          ..moveTo(fx - 5, fy + 4)
+          ..quadraticBezierTo(fx - 4, fy - 6, fx + f * 0.4, fy - 13 - f)
+          ..quadraticBezierTo(fx + 4, fy - 6, fx + 5, fy + 4)
+          ..close();
+        c.drawPath(path, _p(const Color(0xDDFF8F00)));
+      }
     }
     if (sel.contains(b.id) && b.hasRally && b.team == Team.player) {
       final from = Offset(b.x, b.y);
@@ -698,10 +837,19 @@ class WorldPainter extends CustomPainter {
     final hair = _hairs[(u.id ~/ 3) % _hairs.length];
 
     if (sel.contains(u.id)) {
+      final pulse = 1 + sin(t * 6) * 0.08;
+      c.drawOval(
+          Rect.fromCenter(center: Offset(x, y + 10), width: 30 * pulse, height: 13 * pulse),
+          _p(const Color(0x33FFEB3B)));
       c.drawOval(Rect.fromCenter(center: Offset(x, y + 10), width: 28, height: 12),
           _stroke(const Color(0xFFFFEB3B), 2));
     }
     _shadow(c, x, y + 10, 20, 7);
+    if (u.moving) {
+      final ph0 = (u.walk * 0.05) % 1.0;
+      c.drawCircle(Offset(x - u.face * (4 + ph0 * 8), y + 9 - ph0 * 3), 2 + ph0 * 3,
+          _p(Color.fromARGB(((1 - ph0) * 70).round(), 190, 170, 130)));
+    }
 
     c.save();
     c.translate(x, y);
@@ -732,6 +880,7 @@ class WorldPainter extends CustomPainter {
     final tunic = u.kind == UnitKind.villager
         ? (female ? const Color(0xFFB08968) : const Color(0xFF9C7A54))
         : const Color(0xFF6D5A44);
+    c.drawRRect(body.inflate(0.8), _p(const Color(0x99201510)));
     c.drawRRect(body, _p(tunic));
     c.drawRect(Rect.fromLTWH(-5.5, -2 + bob, 11, 2.5), _p(col));
     if (u.kind != UnitKind.villager) {
@@ -745,6 +894,7 @@ class WorldPainter extends CustomPainter {
           RRect.fromRectAndRadius(Rect.fromLTWH(-5, hy - 4, 8, 12), const Radius.circular(4)),
           _p(hair));
     }
+    c.drawCircle(Offset(0, hy), 5.1, _p(const Color(0x99201510)));
     c.drawCircle(Offset(0, hy), 4.4, _p(skin));
     c.drawArc(Rect.fromCircle(center: Offset(0, hy - 0.6), radius: 4.7), pi, pi, true,
         _p(hair));
@@ -807,9 +957,25 @@ class WorldPainter extends CustomPainter {
 
     c.restore();
 
-    if (u.hitT > 0) {
-      c.drawCircle(Offset(x, y - 3), 11, _p(const Color(0x66FF1744)));
+    if (u.working && u.kind == UnitKind.villager && u.state == UState.gather) {
+      final ph = (t * 1.6 + u.id * 0.37) % 1.0;
+      final wood = u.cargoType == ResType.wood;
+      final food = u.cargoType == ResType.food;
+      if (!food) {
+        final col = wood
+            ? const Color(0xFFC9A070)
+            : (u.cargoType == ResType.gold ? const Color(0xFFFFE082) : const Color(0xFFDDDDDD));
+        for (var i = 0; i < 3; i++) {
+          final a = -pi / 2 + (i - 1) * 0.6 + u.face * 0.4;
+          final d = ph * 14;
+          final o = Offset(x + u.face * 10 + cos(a) * d, y - 6 + sin(a) * d + ph * ph * 10);
+          final al = ((1 - ph) * 230).round();
+          c.drawRect(Rect.fromCenter(center: o, width: wood ? 2.6 : 1.8, height: wood ? 1.6 : 1.8),
+              _p(col.withAlpha(al)));
+        }
+      }
     }
+    _hitSparks(c, u, y - 3);
     if (u.hp < u.maxHp) {
       _bar(c, x, y - 24, 22, u.hp / u.maxHp, const Color(0xFF66BB6A));
     }
@@ -919,13 +1085,25 @@ class WorldPainter extends CustomPainter {
         break;
     }
     c.restore();
-    if (u.hitT > 0) {
-      c.drawCircle(Offset(x, y - 4), 13, _p(const Color(0x66FF1744)));
-    }
+    _hitSparks(c, u, y - 4);
     if (u.hp < u.maxHp) {
       _bar(c, x, y - 30, 26, u.hp / u.maxHp, const Color(0xFF66BB6A));
     }
     _healMark(c, u, y - 34);
+  }
+
+  void _hitSparks(Canvas c, Entity e, double cy) {
+    if (e.hitT <= 0) return;
+    final k = 1 - (e.hitT / 0.2).clamp(0.0, 1.0);
+    final al = ((1 - k) * 255).round();
+    final p = _p(Color.fromARGB(al, 255, 120, 60));
+    for (var i = 0; i < 5; i++) {
+      final a = i / 5 * 2 * pi + e.id;
+      final d = 4 + k * 10;
+      c.drawCircle(Offset(e.x + cos(a) * d, cy + sin(a) * d), 1.6 * (1 - k) + 0.6, p);
+    }
+    c.drawCircle(Offset(e.x, cy), 9 * (1 - k) + 2,
+        _p(Color.fromARGB((al * 0.35).round(), 255, 60, 60)));
   }
 
   void _healMark(Canvas c, Entity e, double top) {

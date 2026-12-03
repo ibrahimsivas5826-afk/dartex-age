@@ -1,4 +1,6 @@
 import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -198,12 +200,43 @@ class _GamePageState extends State<GamePage>
   @override
   void dispose() {
     _ticker.dispose();
+    _fogImg?.dispose();
     super.dispose();
   }
 
   Faction get me => game.me;
 
+  ui.Image? _fogImg;
+  int _fogVer = -1;
+  bool _fogBusy = false;
+
+  void _refreshFog() {
+    if (_fogBusy || game.fogVersion == _fogVer) return;
+    _fogBusy = true;
+    final ver = game.fogVersion;
+    final g0 = game;
+    final px = Uint8List(fogN * fogN * 4);
+    for (var i = 0; i < fogN * fogN; i++) {
+      px[i * 4] = 13;
+      px[i * 4 + 1] = 15;
+      px[i * 4 + 2] = 10;
+      px[i * 4 + 3] =
+          g0.visible[i] ? 0 : (g0.explored[i] ? 125 : 255);
+    }
+    ui.decodeImageFromPixels(px, fogN, fogN, ui.PixelFormat.rgba8888, (img) {
+      _fogBusy = false;
+      if (!mounted || !identical(g0, game)) {
+        img.dispose();
+        return;
+      }
+      _fogImg?.dispose();
+      _fogImg = img;
+      _fogVer = ver;
+    });
+  }
+
   void _tick(Duration t) {
+    _refreshFog();
     var dt = (t - _last).inMicroseconds / 1e6;
     _last = t;
     if (dt > 0.1) dt = 0.1;
@@ -937,7 +970,7 @@ class _GamePageState extends State<GamePage>
                   onScaleEnd: _onScaleEnd,
                   child: CustomPaint(
                     painter: WorldPainter(game, camX, camY, zoom, Set<int>.of(sel),
-                        ghost, placing, ghostOk, box),
+                        ghost, placing, ghostOk, box, _fogImg),
                     size: Size.infinite,
                   ),
                 ),

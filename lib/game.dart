@@ -252,7 +252,10 @@ class Game {
     return explored[cy * fogN + cx];
   }
 
+  int fogVersion = 0;
+
   void _updateFog() {
+    fogVersion++;
     for (var i = 0; i < visible.length; i++) {
       visible[i] = false;
     }
