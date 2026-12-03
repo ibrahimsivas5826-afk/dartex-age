@@ -206,8 +206,45 @@ class Faction {
   double gatherMul = 1;
   double trainMul = 1;
   final Set<Tech> techs = {};
+  double gathered = 0;
+  int trained = 0, kills = 0, razed = 0;
   Faction(this.food, this.wood, this.stone);
+
+  Map<String, dynamic> toJson() => {
+        'f': food,
+        'w': wood,
+        's': stone,
+        'g': gold,
+        'a': age,
+        'gm': gatherMul,
+        'tm': trainMul,
+        'te': techs.map((t) => t.index).toList(),
+        'ga': gathered,
+        'tr': trained,
+        'ki': kills,
+        'ra': razed,
+      };
+
+  static Faction fromJson(Map<String, dynamic> j) {
+    final f = Faction(_n(j['f']), _n(j['w']), _n(j['s']));
+    f.gold = _n(j['g']);
+    f.age = j['a'] as int;
+    f.gatherMul = _n(j['gm']);
+    f.trainMul = _n(j['tm']);
+    for (final t in (j['te'] as List)) {
+      f.techs.add(Tech.values[t as int]);
+    }
+    f.gathered = _n(j['ga']);
+    f.trained = j['tr'] as int;
+    f.kills = j['ki'] as int;
+    f.razed = j['ra'] as int;
+    return f;
+  }
 }
+
+double _n(Object? v) => (v as num).toDouble();
+
+const double dayLength = 300;
 
 class Beam {
   final int from, to;
@@ -250,6 +287,175 @@ class Game {
     _setup();
     _botWave = cfg.wave;
     _updateFog();
+  }
+
+  Game._empty(int seed, this.diff)
+      : rng = Random(seed),
+        cfg = botCfgs[diff]!;
+
+  /// 0 = gündüz, 1 = gecenin en karanlık anı
+  double get night {
+    final ph = (time % dayLength) / dayLength;
+    return max(0.0, -sin(2 * pi * ph));
+  }
+
+  bool get isNight => night > 0.15;
+
+  // ------------------------------------------------------------ kayıt
+
+  Map<String, dynamic> toJson() {
+    final list = <Map<String, dynamic>>[];
+    for (final e in ents.values) {
+      if (e.dead) continue;
+      if (e is Unit) {
+        list.add({
+          't': 'u',
+          'id': e.id,
+          'tm': e.team.index,
+          'k': e.kind.index,
+          'x': e.x,
+          'y': e.y,
+          'hp': e.hp,
+          'mh': e.maxHp,
+          'st': e.state.index,
+          'tg': e.targetId,
+          'dx': e.destX,
+          'dy': e.destY,
+          'hd': e.hasDest,
+          'ct': e.cargoType.index,
+          'cg': e.cargo,
+          'n': e.name,
+          'hx': e.homeX,
+          'hy': e.homeY,
+          'fc': e.face,
+        });
+      } else if (e is Building) {
+        list.add({
+          't': 'b',
+          'id': e.id,
+          'tm': e.team.index,
+          'k': e.kind.index,
+          'x': e.x,
+          'y': e.y,
+          'hp': e.hp,
+          'mh': e.maxHp,
+          'bu': e.built,
+          'pr': e.progress,
+          'am': e.amount,
+          'rl': e.hasRally,
+          'rx': e.rallyX,
+          'ry': e.rallyY,
+          'rt': e.rallyTarget,
+          'q': [
+            for (final j in e.queue)
+              {
+                'u': j.unit?.index ?? -1,
+                'a': j.ageUp,
+                'te': j.tech?.index ?? -1,
+                'l': j.left,
+                'to': j.total,
+              }
+          ],
+        });
+      } else if (e is ResNode) {
+        list.add({
+          't': 'r',
+          'id': e.id,
+          'x': e.x,
+          'y': e.y,
+          'ty': e.type.index,
+          'am': e.amount,
+          'ma': e.maxAmount,
+          'ca': e.carcass,
+          'ra': e.radius,
+        });
+      }
+    }
+    final ex = StringBuffer();
+    for (final b in explored) {
+      ex.write(b ? '1' : '0');
+    }
+    return {
+      'v': 1,
+      'diff': diff.index,
+      'time': time,
+      'next': _nextId,
+      'wave': _botWave,
+      'pf': fac[Team.player]!.toJson(),
+      'ef': fac[Team.enemy]!.toJson(),
+      'ex': ex.toString(),
+      'e': list,
+    };
+  }
+
+  static Game fromJson(Map<String, dynamic> j) {
+    final g = Game._empty(DateTime.now().millisecondsSinceEpoch & 0xffff,
+        Difficulty.values[j['diff'] as int]);
+    g.time = _n(j['time']);
+    g._nextId = j['next'] as int;
+    g._botWave = j['wave'] as int;
+    g.fac[Team.player] = Faction.fromJson(j['pf'] as Map<String, dynamic>);
+    g.fac[Team.enemy] = Faction.fromJson(j['ef'] as Map<String, dynamic>);
+    final ex = j['ex'] as String;
+    for (var i = 0; i < ex.length && i < g.explored.length; i++) {
+      g.explored[i] = ex[i] == '1';
+    }
+    for (final raw in (j['e'] as List)) {
+      final m = raw as Map<String, dynamic>;
+      final id = m['id'] as int;
+      switch (m['t']) {
+        case 'u':
+          final k = UnitKind.values[m['k'] as int];
+          final u = Unit(id, Team.values[m['tm'] as int], k, _n(m['x']),
+              _n(m['y']), _n(m['mh']), unitStats[k]!.radius);
+          u.hp = _n(m['hp']);
+          u.state = UState.values[m['st'] as int];
+          u.targetId = m['tg'] as int;
+          u.destX = _n(m['dx']);
+          u.destY = _n(m['dy']);
+          u.hasDest = m['hd'] as bool;
+          u.cargoType = ResType.values[m['ct'] as int];
+          u.cargo = _n(m['cg']);
+          u.name = m['n'] as String?;
+          u.homeX = _n(m['hx']);
+          u.homeY = _n(m['hy']);
+          u.face = _n(m['fc']);
+          g.ents[id] = u;
+          break;
+        case 'b':
+          final k = BuildKind.values[m['k'] as int];
+          final b = Building(id, Team.values[m['tm'] as int], k, _n(m['x']),
+              _n(m['y']), _n(m['mh']), buildStats[k]!.size / 2, m['bu'] as bool);
+          b.hp = _n(m['hp']);
+          b.progress = _n(m['pr']);
+          b.amount = _n(m['am']);
+          b.hasRally = m['rl'] as bool;
+          b.rallyX = _n(m['rx']);
+          b.rallyY = _n(m['ry']);
+          b.rallyTarget = m['rt'] as int;
+          for (final qr in (m['q'] as List)) {
+            final q = qr as Map<String, dynamic>;
+            final ui = q['u'] as int;
+            final ti = q['te'] as int;
+            final job = Job(ui < 0 ? null : UnitKind.values[ui], q['a'] as bool,
+                _n(q['to']),
+                tech: ti < 0 ? null : Tech.values[ti]);
+            job.left = _n(q['l']);
+            b.queue.add(job);
+          }
+          g.ents[id] = b;
+          break;
+        case 'r':
+          final n = ResNode(id, _n(m['x']), _n(m['y']),
+              ResType.values[m['ty'] as int], _n(m['ma']), _n(m['ra']));
+          n.amount = _n(m['am']);
+          n.carcass = m['ca'] as bool;
+          g.ents[id] = n;
+          break;
+      }
+    }
+    g._updateFog();
+    return g;
   }
 
   bool seen(double x, double y) {
@@ -796,6 +1002,16 @@ class Game {
       if (e.dead) {
         deadIds.add(e.id);
         if (e is Unit && e.kind == UnitKind.deer) deadDeer.add(e);
+        final other = e.team == Team.player
+            ? fac[Team.enemy]
+            : (e.team == Team.enemy ? fac[Team.player] : null);
+        if (other != null) {
+          if (e is Unit) {
+            other.kills++;
+          } else if (e is Building && e.kind != BuildKind.farm) {
+            other.razed++;
+          }
+        }
       }
     }
     for (final d in deadDeer) {
@@ -938,6 +1154,7 @@ class Game {
             say('${techInfo[j.tech]!.name} geliştirildi!');
           }
         } else if (j.unit != null) {
+          fac[b.team]!.trained++;
           final u = addUnit(b.team, j.unit!, b.x + (rng.nextDouble() - 0.5) * 30,
               b.y + b.radius + 18);
           final rt = b.hasRally ? ents[b.rallyTarget] : null;
@@ -1271,6 +1488,7 @@ class Game {
         final ic = icons[u.cargoType]!;
         floats.add(FloatText(d.x, d.y - d.radius, '+${u.cargo.floor()} $ic', c));
       }
+      f.gathered += u.cargo;
       if (u.cargoType == ResType.food) {
         f.food += u.cargo;
       } else if (u.cargoType == ResType.wood) {

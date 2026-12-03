@@ -254,6 +254,7 @@ class WorldPainter extends CustomPainter {
       _drawArrow(canvas, p);
     }
 
+    _night(canvas, view);
     _fog(canvas, view);
 
     for (final f in g.floats) {
@@ -330,6 +331,52 @@ class WorldPainter extends CustomPainter {
     }
     c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
         _stroke(const Color(0xFF3B2A14), 8));
+  }
+
+  void _night(Canvas c, Rect view) {
+    final n = g.night;
+    if (n <= 0.01) return;
+    c.drawRect(view.inflate(200),
+        _p(Color.fromARGB((n * 150).round(), 8, 14, 44)));
+    void glow(double x, double y, double r, Color col, double a) {
+      final o = Offset(x, y);
+      if (!view.inflate(r).contains(o)) return;
+      c.drawCircle(
+          o,
+          r,
+          Paint()
+            ..shader = ui.Gradient.radial(o, r, [
+              col.withAlpha((n * a).round()),
+              col.withAlpha(0),
+            ]));
+    }
+
+    for (final e in g.ents.values) {
+      if (e.dead) continue;
+      if (e is Building && e.built) {
+        if (!g.known(e.x, e.y)) continue;
+        final fl = 0.9 + 0.1 * sin(t * 8 + e.id);
+        switch (e.kind) {
+          case BuildKind.hearth:
+            glow(e.x, e.y - 6, 170 * fl, const Color(0xFFFFB347), 120);
+            break;
+          case BuildKind.temple:
+            glow(e.x, e.y - 10, 120, const Color(0xFFFFF2B3), 100);
+            break;
+          case BuildKind.smith:
+            glow(e.x - 10, e.y + 6, 70 * fl, const Color(0xFFFF7A2E), 110);
+            break;
+          case BuildKind.tower:
+          case BuildKind.hut:
+            glow(e.x, e.y - 4, 45 * fl, const Color(0xFFFFC266), 70);
+            break;
+          default:
+            break;
+        }
+      } else if (e is Unit && e.kind == UnitKind.priest && g.seen(e.x, e.y)) {
+        glow(e.x + 6, e.y - 22, 34, const Color(0xFFB9FFC0), 110);
+      }
+    }
   }
 
   void _clouds(Canvas c, Rect view) {

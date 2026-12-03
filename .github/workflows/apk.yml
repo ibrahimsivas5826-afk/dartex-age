@@ -29,6 +29,9 @@ jobs:
           flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
           cp -r "$RUNNER_TEMP/tmpapp/android" ./android
           sed -i 's/android:label="[^"]*"/android:label="Dartex Age"/' android/app/src/main/AndroidManifest.xml
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>\n    <application|' $M
+          cat $M
 
       - run: flutter pub get
 
@@ -46,7 +49,7 @@ jobs:
           mkdir -p ~/.android
           echo "$KS" | base64 -d > ~/.android/debug.keystore
 
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=0.3.${{ github.run_number }}
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=0.3.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -59,4 +62,4 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk dartex-age.apk
           gh release delete son-surum -y --cleanup-tag || true
-          gh release create son-surum dartex-age.apk --title "Dartex Age - son sürüm" --notes "Otomatik derlenen son APK" --latest
+          gh release create son-surum dartex-age.apk --title "Dartex Age - son sürüm" --notes "Otomatik derlenen son APK. surum:${{ github.run_number }}" --latest

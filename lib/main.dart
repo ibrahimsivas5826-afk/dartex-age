@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -5,9 +7,39 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'game.dart';
 import 'painters.dart';
+
+const int buildNo = int.fromEnvironment('BUILD', defaultValue: 0);
+const String apkUrl =
+    'https://github.com/ibrahimsivas5826-afk/dartex-age/releases/latest/download/dartex-age.apk';
+
+Future<File> saveFile() async {
+  final dir = await getApplicationDocumentsDirectory();
+  return File('${dir.path}/dartex_age_kayit.json');
+}
+
+Future<int?> latestBuild() async {
+  try {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final req = await client.getUrl(Uri.parse(
+        'https://api.github.com/repos/ibrahimsivas5826-afk/dartex-age/releases/tags/son-surum'));
+    req.headers.set('Accept', 'application/vnd.github+json');
+    req.headers.set('User-Agent', 'dartex-age');
+    final res = await req.close().timeout(const Duration(seconds: 8));
+    final body = await res.transform(utf8.decoder).join();
+    client.close();
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final m = RegExp(r'surum:(\d+)').firstMatch('${j['body'] ?? ''}');
+    return m == null ? null : int.parse(m.group(1)!);
+  } catch (_) {
+    return null;
+  }
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,8 +71,56 @@ class IlkNesilApp extends StatelessWidget {
 
 // ===================================================================== menü
 
-class MenuPage extends StatelessWidget {
+class MenuPage extends StatefulWidget {
   const MenuPage({super.key});
+
+  @override
+  State<MenuPage> createState() => _MenuPageState();
+}
+
+class _MenuPageState extends State<MenuPage> {
+  bool _hasSave = false;
+  int? _remote;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSave();
+    latestBuild().then((v) {
+      if (mounted) setState(() => _remote = v);
+    });
+  }
+
+  Future<void> _checkSave() async {
+    try {
+      final f = await saveFile();
+      final ok = await f.exists();
+      if (mounted) setState(() => _hasSave = ok);
+    } catch (_) {}
+  }
+
+  Future<void> _continue() async {
+    try {
+      final f = await saveFile();
+      final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final g = Game.fromJson(j);
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => GamePage(diff: g.diff, loaded: g)));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Kayıt açılamadı')));
+      }
+    }
+    _checkSave();
+  }
+
+  Future<void> _newGame(Difficulty d) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => GamePage(diff: d)));
+    _checkSave();
+  }
 
   void _help(BuildContext context) {
     showDialog<void>(
@@ -134,11 +214,7 @@ class MenuPage extends StatelessWidget {
                                       ? const Color(0xFFB8862B)
                                       : const Color(0xFFB0413E)),
                             ),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => GamePage(diff: d),
-                              ),
-                            ),
+                            onPressed: () => _newGame(d),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 10),
@@ -151,10 +227,48 @@ class MenuPage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: () => _help(context),
-                    child: const Text('Nasıl Oynanır?'),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_hasSave)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF3F7FD6)),
+                            onPressed: _continue,
+                            icon: const Icon(Icons.play_arrow, color: Colors.white),
+                            label: const Text('Devam Et',
+                                style: TextStyle(color: Colors.white)),
+                          ),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => _help(context),
+                        child: const Text('Nasıl Oynanır?'),
+                      ),
+                    ],
                   ),
+                  if (_remote != null && buildNo > 0 && _remote! > buildNo)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Material(
+                        color: const Color(0xFF2E7D32),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => launchUrl(Uri.parse(apkUrl),
+                              mode: LaunchMode.externalApplication),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            child: Text('🎉 Yeni sürüm var! İndirmek için dokun',
+                                style: TextStyle(fontSize: 15, color: Colors.white)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(buildNo > 0 ? 'Sürüm $buildNo' : '',
+                      style: const TextStyle(fontSize: 11, color: Colors.white38)),
                 ],
               ),
             ),
@@ -169,14 +283,15 @@ class MenuPage extends StatelessWidget {
 
 class GamePage extends StatefulWidget {
   final Difficulty diff;
-  const GamePage({super.key, required this.diff});
+  final Game? loaded;
+  const GamePage({super.key, required this.diff, this.loaded});
 
   @override
   State<GamePage> createState() => _GamePageState();
 }
 
 class _GamePageState extends State<GamePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late Game game;
   late Ticker _ticker;
   Duration _last = Duration.zero;
@@ -194,12 +309,38 @@ class _GamePageState extends State<GamePage>
   @override
   void initState() {
     super.initState();
-    game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
+    game = widget.loaded ??
+        Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
     _ticker = createTicker(_tick)..start();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  double _saveTimer = 0;
+
+  Future<void> _save() async {
+    try {
+      final f = await saveFile();
+      if (game.winner != null) {
+        if (await f.exists()) await f.delete();
+        return;
+      }
+      await f.writeAsString(jsonEncode(game.toJson()));
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _save();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _save();
     _ticker.dispose();
     _fogImg?.dispose();
     super.dispose();
@@ -238,6 +379,14 @@ class _GamePageState extends State<GamePage>
 
   void _tick(Duration t) {
     _refreshFog();
+    final dts = (t - _last).inMicroseconds / 1e6;
+    if (dts > 0 && dts < 1) {
+      _saveTimer += dts;
+      if (_saveTimer > 30) {
+        _saveTimer = 0;
+        _save();
+      }
+    }
     var dt = (t - _last).inMicroseconds / 1e6;
     _last = t;
     if (dt > 0.1) dt = 0.1;
@@ -489,6 +638,41 @@ class _GamePageState extends State<GamePage>
     game.say(m);
   }
 
+  Widget _statsTable() {
+    final p = game.fac[Team.player]!, e = game.fac[Team.enemy]!;
+    final secs = game.time.floor();
+    TableRow row(String a, String b, String c, {bool head = false}) {
+      final st = TextStyle(
+          fontSize: 14,
+          fontWeight: head ? FontWeight.bold : FontWeight.normal,
+          color: head ? const Color(0xFFF2D49B) : Colors.white);
+      Widget cell(String t) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+          child: Text(t, style: st));
+      return TableRow(children: [cell(a), cell(b), cell(c)]);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: const Color(0x55000000),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Table(
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        children: [
+          row('', 'Sen', 'Rakip', head: true),
+          row('Toplanan kaynak', '${p.gathered.floor()}', '${e.gathered.floor()}'),
+          row('Üretilen birim', '${p.trained}', '${e.trained}'),
+          row('Öldürülen düşman', '${p.kills}', '${e.kills}'),
+          row('Yıkılan bina', '${p.razed}', '${e.razed}'),
+          row('Ulaşılan çağ', ageNames[p.age], ageNames[e.age]),
+          row('Süre', '${secs ~/ 60} dk ${secs % 60} sn', ''),
+        ],
+      ),
+    );
+  }
+
   void _restart() {
     setState(() {
       game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
@@ -690,6 +874,7 @@ class _GamePageState extends State<GamePage>
               style: const TextStyle(fontSize: 12, color: Color(0xFFF2D49B)),
             ),
           ),
+          Text(game.isNight ? '🌙 ' : '☀️ ', style: const TextStyle(fontSize: 13)),
           Text('$mm:$ss',
               style: const TextStyle(fontSize: 13, color: Colors.white70)),
         ],
@@ -1102,6 +1287,8 @@ class _GamePageState extends State<GamePage>
                                 : 'Ocağın yıkıldı.',
                             style: const TextStyle(fontSize: 16),
                           ),
+                          const SizedBox(height: 10),
+                          _statsTable(),
                           const SizedBox(height: 14),
                           Row(
                             mainAxisSize: MainAxisSize.min,
