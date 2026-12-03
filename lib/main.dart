@@ -64,7 +64,8 @@ class MenuPage extends StatelessWidget {
             '• İbadethane (Tarım Çağı) yakınındaki yaralı askerleri ve köylüleri iyileştirir.\n'
             '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
             '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
-            '• Nüfus dolunca Kulübe yap.\n\n'
+            '• Nüfus dolunca Kulübe yap.\n'
+            '• Ocak\'ı veya Savaş Çadırı\'nı seçip haritaya dokun: yeni çıkan birimler bayrağın olduğu yere gider. Ağaca veya madene dokunursan yeni köylüler orada çalışmaya başlar.\n\n'
             'Hikâye: Her şey Adem ve Havva ile başladı. Önce yiyecek ve odun topla, '
             'kabileni büyüt, çağ atla ve karşı kabilenin saldırılarına hazır ol.',
             style: TextStyle(fontSize: 15, height: 1.4),
@@ -342,6 +343,22 @@ class _GamePageState extends State<GamePage>
       sel
         ..clear()
         ..add(hit.id);
+      return;
+    }
+
+    final sb = _selBuilding();
+    if (units.isEmpty &&
+        sb != null &&
+        sb.built &&
+        (sb.kind == BuildKind.hearth || sb.kind == BuildKind.tent) &&
+        (hit == null || hit is ResNode)) {
+      sb.hasRally = true;
+      sb.rallyX = wp.dx;
+      sb.rallyY = wp.dy;
+      sb.rallyTarget = hit is ResNode ? hit.id : -1;
+      _toast(hit is ResNode
+          ? 'Yeni köylüler buradan toplayacak'
+          : 'Toplanma noktası belirlendi');
       return;
     }
 
@@ -750,6 +767,11 @@ class _GamePageState extends State<GamePage>
             : (j.tech != null ? techInfo[j.tech]!.name : unitStats[j.unit!]!.name);
         info = 'Üretimde: $what '
             '(${j.left.ceil()} sn)  Kuyruk: ${b.queue.length}';
+      } else if (b.built &&
+          (b.kind == BuildKind.hearth || b.kind == BuildKind.tent)) {
+        info = b.hasRally
+            ? 'Bayrak: yeni birimler oraya gider. Değiştirmek için haritaya dokun'
+            : 'Haritaya dokun: yeni birimlerin gideceği yeri seç';
       } else if (b.kind == BuildKind.hut) {
         info = '+5 nüfus';
       } else if (b.kind == BuildKind.storage) {

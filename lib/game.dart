@@ -174,6 +174,9 @@ class Building extends Entity {
   double amount = 0;
   double cooldown = 0;
   final List<Job> queue = [];
+  bool hasRally = false;
+  double rallyX = 0, rallyY = 0;
+  int rallyTarget = -1;
   Building(int id, Team team, this.kind, double x, double y, double hp,
       double radius, this.built)
       : super(id, team, x, y, hp, radius);
@@ -908,7 +911,17 @@ class Game {
         } else if (j.unit != null) {
           final u = addUnit(b.team, j.unit!, b.x + (rng.nextDouble() - 0.5) * 30,
               b.y + b.radius + 18);
-          if (u.kind == UnitKind.villager) {
+          final rt = b.hasRally ? ents[b.rallyTarget] : null;
+          if (b.hasRally &&
+              u.kind == UnitKind.villager &&
+              rt != null &&
+              !rt.dead &&
+              resTypeOf(rt) != null) {
+            orderGather(u, rt);
+          } else if (b.hasRally) {
+            orderMove(u, b.rallyX + (rng.nextDouble() - 0.5) * 40,
+                b.rallyY + (rng.nextDouble() - 0.5) * 40);
+          } else if (u.kind == UnitKind.villager) {
             final t = _pickResType(b.team);
             final r = _nearestResourceAt(b.team, t, b.x, b.y, 3000);
             if (r != null) orderGather(u, r);

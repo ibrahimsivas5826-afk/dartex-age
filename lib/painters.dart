@@ -414,6 +414,19 @@ class WorldPainter extends CustomPainter {
       c.drawCircle(Offset(b.x, b.y - 8), s.size * 0.45,
           _p(const Color(0x33FF5252)));
     }
+    if (sel.contains(b.id) && b.hasRally && b.team == Team.player) {
+      final from = Offset(b.x, b.y);
+      final to = Offset(b.rallyX, b.rallyY);
+      final d = (to - from).distance;
+      if (d > 1) {
+        final dir = (to - from) / d;
+        final dp = _stroke(const Color(0xCCFFFFFF), 1.5);
+        for (var p = 0.0; p < d; p += 14) {
+          c.drawLine(from + dir * p, from + dir * min(d, p + 7), dp);
+        }
+      }
+      _flag(c, b.rallyX, b.rallyY + 4, teamColor(b.team), 22);
+    }
     if (sel.contains(b.id) && b.kind == BuildKind.temple && b.built) {
       c.drawCircle(Offset(b.x, b.y), templeRange, _p(const Color(0x1866FF88)));
       c.drawCircle(Offset(b.x, b.y), templeRange, _stroke(const Color(0x8866FF88), 1.5));
