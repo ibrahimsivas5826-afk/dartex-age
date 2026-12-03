@@ -240,6 +240,16 @@ class WorldPainter extends CustomPainter {
       }
     }
 
+    for (final b in g.beams) {
+      final a = g.ents[b.from], z = g.ents[b.to];
+      if (a == null || z == null) continue;
+      if (!g.seen(a.x, a.y) && !g.seen(z.x, z.y)) continue;
+      final k = (b.life / 0.5).clamp(0.0, 1.0);
+      final p0 = Offset(a.x + 6, a.y - 22), p1 = Offset(z.x, z.y - 6);
+      canvas.drawLine(p0, p1, _stroke(Color.fromARGB((k * 90).round(), 120, 255, 140), 6));
+      canvas.drawLine(p0, p1, _stroke(Color.fromARGB((k * 230).round(), 220, 255, 220), 1.8));
+      canvas.drawCircle(p1, 6 * k + 2, _p(Color.fromARGB((k * 120).round(), 140, 255, 160)));
+    }
     for (final p in g.projs) {
       _drawArrow(canvas, p);
     }
@@ -877,13 +887,25 @@ class WorldPainter extends CustomPainter {
     // body
     final body = RRect.fromRectAndRadius(
         Rect.fromLTWH(-5.5, -7 + bob, 11, 11), const Radius.circular(3.5));
+    final priest = u.kind == UnitKind.priest;
     final tunic = u.kind == UnitKind.villager
         ? (female ? const Color(0xFFB08968) : const Color(0xFF9C7A54))
-        : const Color(0xFF6D5A44);
+        : (priest ? const Color(0xFFECE6D6) : const Color(0xFF6D5A44));
+    if (priest) {
+      final robe = Path()
+        ..moveTo(-5.5, -4 + bob)
+        ..lineTo(-7, 10)
+        ..lineTo(7, 10)
+        ..lineTo(5.5, -4 + bob)
+        ..close();
+      c.drawPath(robe, _p(const Color(0xFFDCD4C0)));
+      c.drawPath(robe, _stroke(const Color(0x99201510), 0.8));
+      c.drawLine(Offset(1.5, -6 + bob), Offset(1.5, 9), _stroke(col, 2.2));
+    }
     c.drawRRect(body.inflate(0.8), _p(const Color(0x99201510)));
     c.drawRRect(body, _p(tunic));
-    c.drawRect(Rect.fromLTWH(-5.5, -2 + bob, 11, 2.5), _p(col));
-    if (u.kind != UnitKind.villager) {
+    if (!priest) c.drawRect(Rect.fromLTWH(-5.5, -2 + bob, 11, 2.5), _p(col));
+    if (u.kind != UnitKind.villager && !priest) {
       c.drawRect(Rect.fromLTWH(-5.5, -7 + bob, 11, 3), _p(col));
     }
 
@@ -907,6 +929,10 @@ class WorldPainter extends CustomPainter {
       c.drawArc(Rect.fromCircle(center: Offset(0, hy - 1), radius: 5), pi, pi, true,
           _p(const Color(0xFF8D6E4A)));
     }
+    if (priest) {
+      c.drawArc(Rect.fromCircle(center: Offset(-0.5, hy - 0.5), radius: 5.6), pi * 0.55,
+          pi * 1.3, false, _stroke(const Color(0xFFDCD4C0), 2.4));
+    }
 
     // arm + tool
     final swing = u.working ? sin(t * (u.kind == UnitKind.villager ? 9 : 7)) : 0.0;
@@ -927,6 +953,17 @@ class WorldPainter extends CustomPainter {
               _p(const Color(0xFFB98A4E)));
         }
       }
+    } else if (priest) {
+      final lift = u.working ? 3.0 : 0.0;
+      final hand = shoulder + Offset(5, 1 - lift);
+      c.drawLine(shoulder, hand, _stroke(skin, 2.2));
+      c.drawLine(hand + const Offset(0, 12), hand + const Offset(0, -12),
+          _stroke(const Color(0xFF8B6A3E), 1.8));
+      final glow = 0.6 + 0.4 * sin(t * 4 + u.id);
+      final top = hand + const Offset(0, -13);
+      c.drawCircle(top, 4.5 + (u.working ? 3 : 0),
+          _p(Color.fromARGB((glow * 90).round(), 170, 255, 170)));
+      c.drawCircle(top, 2.2, _p(const Color(0xFFFFF59D)));
     } else if (u.kind == UnitKind.spearman) {
       final thrust = u.working ? max(0.0, swing) * 5 : 0.0;
       final hand = shoulder + Offset(4 + thrust, 2);

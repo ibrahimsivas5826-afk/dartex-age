@@ -64,6 +64,7 @@ class MenuPage extends StatelessWidget {
             '• Savaş Çadırı\'nda Mızraklı, Okçu, Atlı ve Koçbaşı üretilir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
             '• Binan hasar alırsa köylüleri seçip binaya dokun: çekiçle tamir ederler (biraz odun harcar).\n'
             '• İbadethane (Tarım Çağı) yakınındaki yaralı askerleri ve köylüleri iyileştirir.\n'
+            '• İbadethane\'de Din Adamı yetiştir: ordunla birlikte gezer, yanındaki yaralılara can verir. Savaşmaz, onu koru!\n'
             '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
             '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
             '• Nüfus dolunca Kulübe yap.\n'
@@ -766,6 +767,13 @@ class _GamePageState extends State<GamePage>
             if (e != null) _toast(e);
           }));
         }
+      } else if (b.built && b.kind == BuildKind.temple) {
+        final st = unitStats[UnitKind.priest]!;
+        acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
+            f.food >= st.food && f.gold >= st.gold, () {
+          final e = game.train(Team.player, b, UnitKind.priest);
+          if (e != null) _toast(e);
+        }));
       } else if (b.built && b.kind == BuildKind.smith) {
         for (final k in Tech.values) {
           final ti = techInfo[k]!;

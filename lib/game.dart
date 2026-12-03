@@ -4,10 +4,11 @@ enum Team { player, enemy, nature }
 
 enum ResType { food, wood, stone, gold }
 
-enum UnitKind { villager, spearman, archer, horseman, ram, deer, wolf }
+enum UnitKind { villager, spearman, archer, horseman, ram, deer, wolf, priest }
 
 bool isAnimal(UnitKind k) => k == UnitKind.deer || k == UnitKind.wolf;
-bool isSoldier(UnitKind k) => k != UnitKind.villager && !isAnimal(k);
+bool isSoldier(UnitKind k) =>
+    k != UnitKind.villager && k != UnitKind.priest && !isAnimal(k);
 
 enum BuildKind { hearth, hut, storage, tent, farm, tower, smith, temple }
 
@@ -101,6 +102,8 @@ const Map<UnitKind, UnitStats> unitStats = {
       UnitStats('Atlı', 110, 120, 8, 22, 1.1, 16, 14, 60, 0, 3, 40),
   UnitKind.ram: UnitStats('Koçbaşı', 200, 40, 28, 22, 3.0, 22, 16, 0, 120, 3, 30),
   UnitKind.deer: UnitStats('Geyik', 25, 60, 0, 0, 1, 0, 11, 0, 0, 1),
+  UnitKind.priest:
+      UnitStats('Din Adamı', 45, 66, 0, 0, 1.0, 14, 11, 60, 0, 2, 40),
   UnitKind.wolf: UnitStats('Kurt', 40, 88, 4, 18, 1.2, 0, 11, 0, 0, 1),
 };
 
@@ -206,6 +209,14 @@ class Faction {
   Faction(this.food, this.wood, this.stone);
 }
 
+class Beam {
+  final int from, to;
+  double life;
+  Beam(this.from, this.to) : life = 0.5;
+}
+
+const double priestRange = 140;
+
 class Proj {
   final double x1, y1, x2, y2;
   double life;
@@ -219,6 +230,7 @@ class Game {
   final Map<int, Entity> ents = {};
   final Map<Team, Faction> fac = {};
   final List<Proj> projs = [];
+  final List<Beam> beams = [];
   double time = 0;
   Team? winner;
   String message = '';
@@ -593,6 +605,10 @@ class Game {
   }
 
   void orderAttackMove(Unit u, double x, double y) {
+    if (u.kind == UnitKind.priest) {
+      orderMove(u, x + (rng.nextDouble() - 0.5) * 60, y + 80);
+      return;
+    }
     u.state = UState.attackMove;
     u.destX = x;
     u.destY = y;
@@ -601,6 +617,7 @@ class Game {
   }
 
   void orderAttack(Unit u, Entity t) {
+    if (u.kind == UnitKind.priest) return;
     u.state = UState.attack;
     u.targetId = t.id;
     u.hasDest = false;
@@ -631,7 +648,12 @@ class Game {
     if (k == UnitKind.villager && b.kind != BuildKind.hearth) {
       return 'İnsanlar Ocak\'ta üretilir';
     }
-    if (k != UnitKind.villager && b.kind != BuildKind.tent) {
+    if (k == UnitKind.priest && b.kind != BuildKind.temple) {
+      return 'Din Adamı İbadethane\'de yetişir';
+    }
+    if (k != UnitKind.villager &&
+        k != UnitKind.priest &&
+        b.kind != BuildKind.tent) {
       return 'Askerler Savaş Çadırı\'nda üretilir';
     }
     if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
@@ -764,6 +786,10 @@ class Game {
       _updateFog();
     }
     projs.removeWhere((p) => p.life <= 0);
+    for (final b in beams) {
+      b.life -= dt;
+    }
+    beams.removeWhere((b) => b.life <= 0);
     final deadIds = <int>[];
     final deadDeer = <Unit>[];
     for (final e in ents.values) {
@@ -958,6 +984,7 @@ class Game {
       _animal(u, dt);
       return;
     }
+    if (u.kind == UnitKind.priest) _priestHeal(u);
     switch (u.state) {
       case UState.idle:
         _idle(u, dt);
@@ -1043,8 +1070,39 @@ class Game {
     }
   }
 
+  void _priestHeal(Unit u) {
+    if (u.cooldown > 0) return;
+    Unit? best;
+    var worst = 1.0;
+    for (final e in ents.values) {
+      if (e is! Unit ||
+          e.dead ||
+          e.team != u.team ||
+          e.kind == UnitKind.ram ||
+          e.hp >= e.maxHp) {
+        continue;
+      }
+      if (_dist(u, e) > priestRange) continue;
+      final frac = e.hp / e.maxHp;
+      if (frac < worst) {
+        worst = frac;
+        best = e;
+      }
+    }
+    if (best == null) {
+      u.cooldown = 0.4;
+      return;
+    }
+    best.hp = min(best.maxHp, best.hp + 7);
+    best.healT = 0.7;
+    beams.add(Beam(u.id, best.id));
+    if ((best.x - u.x).abs() > 1) u.face = best.x > u.x ? 1 : -1;
+    u.working = true;
+    u.cooldown = 1.0;
+  }
+
   void _idle(Unit u, double dt) {
-    if (u.kind == UnitKind.villager) return;
+    if (u.kind == UnitKind.villager || u.kind == UnitKind.priest) return;
     u.scan -= dt;
     if (u.scan > 0) return;
     u.scan = 0.4;
@@ -1383,6 +1441,15 @@ class Game {
       ageUp(Team.enemy, hearth);
     } else if (f.age == 2 && time > cfg.age3) {
       ageUp(Team.enemy, hearth);
+    }
+
+    final temple = findBuilding(Team.enemy, BuildKind.temple);
+    if (temple != null && temple.built && temple.queue.isEmpty) {
+      var priests = 0;
+      for (final m in mil) {
+        if (m.kind == UnitKind.priest) priests++;
+      }
+      if (priests < 2) train(Team.enemy, temple, UnitKind.priest);
     }
 
     if (tent != null && tent.queue.length < 2) {
