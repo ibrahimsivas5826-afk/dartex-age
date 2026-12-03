@@ -23,7 +23,7 @@ class IlkNesilApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'İlk Nesil',
+      title: 'Dartex Age',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
@@ -95,7 +95,7 @@ class MenuPage extends StatelessWidget {
                 children: [
                   const Text('🔥', style: TextStyle(fontSize: 44)),
                   const Text(
-                    'İLK NESİL',
+                    'DARTEX AGE',
                     style: TextStyle(
                       fontSize: 38,
                       fontWeight: FontWeight.w900,

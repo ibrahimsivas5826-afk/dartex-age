@@ -1,14 +1,20 @@
-# İlk Nesil
+# Dartex Age
 
 Adem ve Havva'dan başlayan, gerçek zamanlı strateji oyunu (Flutter, Android).
 
-## APK nasıl alınır?
+## APK indir
+
+https://github.com/ibrahimsivas5826-afk/dartex-age/releases/latest/download/dartex-age.apk
+
+Uygulamanın iç paket adı (com.dartex.ilk_nesil) güncellemelerin üstüne kurulabilmesi için bilerek değiştirilmedi.
+
+## Kendin derlemek istersen
 
 1. GitHub'da yeni bir depo aç ("New repository").
 2. Bu klasördeki tüm dosyaları depoya yükle ("Add file" > "Upload files"). `.github` klasörü de dahil olmalı.
 3. Depoda "Actions" sekmesine gir, soldan "APK derle" iş akışını seç.
 4. "Run workflow" düğmesine bas ve bekle (yaklaşık 5-8 dakika).
-5. İş bitince açılan sayfanın altındaki "Artifacts" bölümünden `ilk-nesil-apk` dosyasını indir, içindeki `app-release.apk` dosyasını telefona kur.
+5. İş bitince açılan sayfanın altındaki "Artifacts" bölümünden `dartex-age-apk` dosyasını indir, içindeki `app-release.apk` dosyasını telefona kur.
 
 ## Oyun
 

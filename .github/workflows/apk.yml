@@ -28,7 +28,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
           cp -r "$RUNNER_TEMP/tmpapp/android" ./android
-          sed -i 's/android:label="[^"]*"/android:label="İlk Nesil"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="Dartex Age"/' android/app/src/main/AndroidManifest.xml
 
       - run: flutter pub get
 
@@ -50,13 +50,13 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ilk-nesil-apk
+          name: dartex-age-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Sabit indirme baglantisina koy
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk ilk-nesil.apk
+          cp build/app/outputs/flutter-apk/app-release.apk dartex-age.apk
           gh release delete son-surum -y --cleanup-tag || true
-          gh release create son-surum ilk-nesil.apk --title "İlk Nesil - son sürüm" --notes "Otomatik derlenen son APK" --latest
+          gh release create son-surum dartex-age.apk --title "Dartex Age - son sürüm" --notes "Otomatik derlenen son APK" --latest
