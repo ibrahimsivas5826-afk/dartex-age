@@ -296,6 +296,17 @@ class WorldPainter extends CustomPainter {
 
   void _drawBush(Canvas c, ResNode r) {
     final x = r.x, y = r.y;
+    if (r.carcass) {
+      _shadow(c, x + 2, y + 5, 26, 8);
+      final k = 0.5 + 0.5 * (r.amount / r.maxAmount).clamp(0.0, 1.0);
+      c.drawOval(Rect.fromCenter(center: Offset(x, y), width: 22 * k, height: 11 * k),
+          _p(const Color(0xFF8D5A3B)));
+      c.drawOval(Rect.fromCenter(center: Offset(x - 2, y - 1), width: 12 * k, height: 6 * k),
+          _p(const Color(0xFFB5523B)));
+      c.drawLine(Offset(x + 8 * k, y - 2), Offset(x + 13 * k, y - 7),
+          _stroke(const Color(0xFFEDE3D0), 2));
+      return;
+    }
     _shadow(c, x + 2, y + 6, 28, 9);
     c.drawCircle(Offset(x - 6, y), 8, _p(const Color(0xFF2E6A2A)));
     c.drawCircle(Offset(x + 6, y), 8, _p(const Color(0xFF2E6A2A)));
@@ -567,6 +578,33 @@ class WorldPainter extends CustomPainter {
         c.drawRect(rect, _stroke(const Color(0xFF8B6A3E), 2));
         c.drawRect(Rect.fromLTWH(rect.left, rect.bottom - 2, 50, 2), _p(col));
         break;
+      case BuildKind.smith:
+        _shadow(c, x + 5, y + 18, 60, 18);
+        c.drawRect(Rect.fromLTWH(x - 22, y - 10, 44, 26), _p(const Color(0xFF7A6A5A)));
+        for (var i = 0; i < 3; i++) {
+          c.drawLine(Offset(x - 22, y - 2 + i * 8), Offset(x + 22, y - 2 + i * 8),
+              _stroke(const Color(0xFF5E5045), 1));
+        }
+        final sroof = Path()
+          ..moveTo(x - 27, y - 8)
+          ..lineTo(x - 10, y - 26)
+          ..lineTo(x + 27, y - 26)
+          ..lineTo(x + 27, y - 8)
+          ..close();
+        c.drawPath(sroof, _p(const Color(0xFF6D4C2F)));
+        c.drawRect(Rect.fromLTWH(x + 10, y - 40, 9, 20), _p(const Color(0xFF8A8A8A)));
+        for (var i = 0; i < 3; i++) {
+          final ph = (t * 0.45 + i * 0.33) % 1.0;
+          c.drawCircle(Offset(x + 14 + ph * 8, y - 44 - ph * 40), 3 + ph * 7,
+              _p(Color.fromARGB(((1 - ph) * 90).round(), 90, 90, 90)));
+        }
+        final glow = (sin(t * 6) + 1) / 2;
+        c.drawRect(Rect.fromLTWH(x - 16, y + 2, 12, 12),
+            _p(Color.fromARGB(255, 230, (90 + glow * 80).round(), 30)));
+        c.drawRect(Rect.fromLTWH(x + 2, y + 6, 14, 4), _p(const Color(0xFF3A3A3A)));
+        c.drawRect(Rect.fromLTWH(x + 6, y + 10, 6, 6), _p(const Color(0xFF3A3A3A)));
+        c.drawRect(Rect.fromLTWH(x - 22, y + 14, 44, 2), _p(col));
+        break;
       case BuildKind.tower:
         _shadow(c, x + 6, y + 18, 44, 14);
         final post = _stroke(const Color(0xFF6D4C2F), 3);
@@ -608,6 +646,13 @@ class WorldPainter extends CustomPainter {
   ];
 
   void _drawUnit(Canvas c, Unit u) {
+    if (u.kind == UnitKind.deer ||
+        u.kind == UnitKind.wolf ||
+        u.kind == UnitKind.horseman ||
+        u.kind == UnitKind.ram) {
+      _drawSpecial(c, u);
+      return;
+    }
     final x = u.x, y = u.y;
     final col = teamColor(u.team);
     final female = u.name == 'Havva' || (u.name == null && u.kind == UnitKind.villager && u.id.isOdd);
@@ -735,6 +780,114 @@ class WorldPainter extends CustomPainter {
     }
   }
 
+  void _beast(Canvas c, Unit u, Color body, Color dark, bool deer,
+      double bob, double legA) {
+    final leg = _stroke(dark, 2.2);
+    c.drawLine(Offset(-7, 2 + bob), Offset(-7 + legA, 10), leg);
+    c.drawLine(Offset(-4, 2 + bob), Offset(-4 - legA, 10), leg);
+    c.drawLine(Offset(6, 2 + bob), Offset(6 - legA, 10), leg);
+    c.drawLine(Offset(9, 2 + bob), Offset(9 + legA, 10), leg);
+    c.drawOval(Rect.fromCenter(center: Offset(0, -1 + bob), width: 24, height: 11),
+        _p(body));
+    // neck + head
+    c.drawLine(Offset(9, -3 + bob), Offset(13, -9 + bob), _stroke(body, 5));
+    c.drawOval(Rect.fromCenter(center: Offset(15, -10 + bob), width: 9, height: 6),
+        _p(body));
+    c.drawCircle(Offset(16, -11 + bob), 0.9, _p(const Color(0xFF111111)));
+    if (deer) {
+      c.drawOval(Rect.fromCenter(center: Offset(-1, 0 + bob), width: 14, height: 5),
+          _p(const Color(0x33FFFFFF)));
+      final ant = _stroke(const Color(0xFFE6D3A8), 1.3);
+      c.drawLine(Offset(13, -13 + bob), Offset(11, -20 + bob), ant);
+      c.drawLine(Offset(12, -17 + bob), Offset(9, -19 + bob), ant);
+      c.drawLine(Offset(15, -13 + bob), Offset(16, -20 + bob), ant);
+      c.drawLine(Offset(15.5, -17 + bob), Offset(18.5, -19 + bob), ant);
+      c.drawCircle(Offset(-12, -3 + bob), 2, _p(const Color(0xFFF2EBDD)));
+    } else {
+      final ear = Path()
+        ..moveTo(13, -12 + bob)
+        ..lineTo(14, -17 + bob)
+        ..lineTo(16, -12 + bob)
+        ..close();
+      c.drawPath(ear, _p(dark));
+      c.drawLine(Offset(-11, -3 + bob), Offset(-17, 2 + sin(t * 6 + u.id) * 2),
+          _stroke(body, 3.5));
+      if (u.working) {
+        c.drawLine(Offset(17, -9 + bob), Offset(20, -9 + bob),
+            _stroke(const Color(0xFFFFFFFF), 1));
+      }
+    }
+  }
+
+  void _drawSpecial(Canvas c, Unit u) {
+    final x = u.x, y = u.y;
+    final col = teamColor(u.team);
+    final selected = sel.contains(u.id);
+    if (selected) {
+      c.drawOval(Rect.fromCenter(center: Offset(x, y + 10), width: 36, height: 13),
+          _stroke(const Color(0xFFFFEB3B), 2));
+    }
+    _shadow(c, x, y + 10, u.kind == UnitKind.ram ? 40 : 30, 8);
+    final ph = u.walk * (u.kind == UnitKind.horseman ? 0.16 : 0.25);
+    final legA = u.moving ? sin(ph) * 4 : 0.0;
+    final bob = u.moving ? -cos(ph * 2).abs() * 1.2 : 0.0;
+    c.save();
+    c.translate(x, y);
+    c.scale(u.face, 1);
+    switch (u.kind) {
+      case UnitKind.deer:
+        _beast(c, u, const Color(0xFFA66B3C), const Color(0xFF6B4423), true, bob, legA);
+        break;
+      case UnitKind.wolf:
+        _beast(c, u, const Color(0xFF7D7D7D), const Color(0xFF4A4A4A), false, bob, legA);
+        break;
+      case UnitKind.horseman:
+        _beast(c, u, const Color(0xFF6B4A2E), const Color(0xFF3B2716), false, bob, legA);
+        c.drawRect(Rect.fromLTWH(-6, -7 + bob, 12, 4), _p(col));
+        final skin = _skins[u.id % _skins.length];
+        c.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(-4, -17 + bob, 9, 11), const Radius.circular(3)),
+            _p(const Color(0xFF6D5A44)));
+        c.drawRect(Rect.fromLTWH(-4, -12 + bob, 9, 2.5), _p(col));
+        c.drawCircle(Offset(0.5, -21 + bob), 4, _p(skin));
+        c.drawArc(Rect.fromCircle(center: Offset(0.5, -22 + bob), radius: 4.6), pi, pi, true,
+            _p(const Color(0xFF8D8D8D)));
+        final sw = u.working ? sin(t * 8) * 0.8 : 0.0;
+        final hand = Offset(4, -14 + bob);
+        final tip = hand + Offset(cos(-0.9 + sw) * 12, sin(-0.9 + sw) * 12);
+        c.drawLine(hand, tip, _stroke(const Color(0xFFCFCFCF), 2));
+        break;
+      case UnitKind.ram:
+        final roll = u.walk * 0.15;
+        c.drawRect(Rect.fromLTWH(-17, -16, 34, 18), _p(const Color(0xFF8B6A3E)));
+        final roof = Path()
+          ..moveTo(-19, -14)
+          ..lineTo(0, -26)
+          ..lineTo(19, -14)
+          ..close();
+        c.drawPath(roof, _p(const Color(0xFF6D4C2F)));
+        c.drawRect(Rect.fromLTWH(-19, -15, 38, 2.5), _p(col));
+        final push = u.working ? max(0.0, sin(t * 2.2)) * 6 : 0.0;
+        c.drawRect(Rect.fromLTWH(-14 + push, -9, 34, 6), _p(const Color(0xFF5D4027)));
+        c.drawRect(Rect.fromLTWH(18 + push, -10, 5, 8), _p(const Color(0xFF8A8A8A)));
+        for (final wx in [-11.0, 11.0]) {
+          c.drawCircle(Offset(wx, 4), 5.5, _p(const Color(0xFF4E3620)));
+          c.drawLine(Offset(wx, 4), Offset(wx + cos(roll) * 5, 4 + sin(roll) * 5),
+              _stroke(const Color(0xFF8B6A3E), 1.4));
+        }
+        break;
+      default:
+        break;
+    }
+    c.restore();
+    if (u.hitT > 0) {
+      c.drawCircle(Offset(x, y - 4), 13, _p(const Color(0x66FF1744)));
+    }
+    if (u.hp < u.maxHp) {
+      _bar(c, x, y - 30, 26, u.hp / u.maxHp, const Color(0xFF66BB6A));
+    }
+  }
+
   void _axe(Canvas c, Offset hand, double a) {
     final dir = Offset(cos(a - 1.2), sin(a - 1.2));
     final end = hand + dir * 9;
@@ -811,7 +964,9 @@ class MiniPainter extends CustomPainter {
             Paint()
               ..color = e.team == Team.player
                   ? const Color(0xFF90CAF9)
-                  : const Color(0xFFFF8A80));
+                  : (e.team == Team.nature
+                      ? const Color(0xFFC9A26B)
+                      : const Color(0xFFFF8A80)));
       }
     }
     final cs = fogCell * k;

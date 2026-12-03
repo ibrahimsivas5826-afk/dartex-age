@@ -59,7 +59,9 @@ class MenuPage extends StatelessWidget {
             '• Ocak\'a dokun: yeni insan üret veya çağ atla.\n'
             '• İnsan seçiliyken alttan Kulübe, Depo, Savaş Çadırı kur. '
             'Yeri seçmek için haritayı kaydır, ortadaki işaret binanın yeri olur, sonra "İnşa Et"e bas.\n'
-            '• Savaş Çadırı\'nda Mızraklı ve Okçu üretilir.\n'
+            '• Savaş Çadırı\'nda Mızraklı, Okçu, Atlı ve Koçbaşı üretilir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
+            '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
+            '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
             '• Nüfus dolunca Kulübe yap.\n\n'
             'Hikâye: Her şey Adem ve Havva ile başladı. Önce yiyecek ve odun topla, '
             'kabileni büyüt, çağ atla ve karşı kabilenin saldırılarına hazır ol.',
@@ -272,7 +274,7 @@ class _GamePageState extends State<GamePage>
     var bs = 1e9;
     for (final e in game.ents.values) {
       if (e.dead) continue;
-      if (e.team == Team.enemy && e is Unit && !game.seen(e.x, e.y)) continue;
+      if (e.team != Team.player && e is Unit && !game.seen(e.x, e.y)) continue;
       if (!game.known(e.x, e.y)) continue;
       final pad = e is Unit ? 14.0 : 8.0;
       double d;
@@ -334,6 +336,13 @@ class _GamePageState extends State<GamePage>
 
     if (units.isEmpty) {
       sel.clear();
+      return;
+    }
+
+    if (hit is Unit && hit.team == Team.nature) {
+      for (final u in units) {
+        if (u.kind != UnitKind.ram) game.orderAttack(u, hit);
+      }
       return;
     }
 
@@ -682,7 +691,12 @@ class _GamePageState extends State<GamePage>
           }));
         }
       } else if (b.built && b.kind == BuildKind.tent) {
-        for (final k in [UnitKind.spearman, UnitKind.archer]) {
+        for (final k in [
+          UnitKind.spearman,
+          UnitKind.archer,
+          UnitKind.horseman,
+          UnitKind.ram,
+        ]) {
           final st = unitStats[k]!;
           final ageOk = f.age >= st.minAge;
           acts.add(_act(st.name, ageOk ? _costStr(food: st.food, wood: st.wood, gold: st.gold) : 'Çağ ${st.minAge}',
@@ -691,11 +705,39 @@ class _GamePageState extends State<GamePage>
             if (e != null) _toast(e);
           }));
         }
+      } else if (b.built && b.kind == BuildKind.smith) {
+        for (final k in Tech.values) {
+          final ti = techInfo[k]!;
+          final done = f.techs.contains(k);
+          final busy = b.queue.any((j) => j.tech == k);
+          final ageOk = f.age >= ti.minAge;
+          final afford = f.food >= ti.food && f.wood >= ti.wood && f.gold >= ti.gold;
+          acts.add(_act(
+              ti.name,
+              done
+                  ? '✓ ${ti.desc}'
+                  : (busy
+                      ? 'Araştırılıyor'
+                      : (ageOk
+                          ? _costStr(food: ti.food, wood: ti.wood, gold: ti.gold)
+                          : 'Çağ ${ti.minAge}')),
+              !done && !busy && ageOk && afford, () {
+            if (done) {
+              _toast('${ti.name}: ${ti.desc} (geliştirildi)');
+              return;
+            }
+            final e = game.research(Team.player, b, k);
+            _toast(e ?? '${ti.name} araştırılıyor: ${ti.desc}');
+          }));
+        }
       }
       var info = '';
       if (b.queue.isNotEmpty) {
         final j = b.queue.first;
-        info = 'Üretimde: ${j.ageUp ? 'Çağ atlama' : unitStats[j.unit!]!.name} '
+        final what = j.ageUp
+            ? 'Çağ atlama'
+            : (j.tech != null ? techInfo[j.tech]!.name : unitStats[j.unit!]!.name);
+        info = 'Üretimde: $what '
             '(${j.left.ceil()} sn)  Kuyruk: ${b.queue.length}';
       } else if (b.kind == BuildKind.hut) {
         info = '+5 nüfus';
@@ -705,10 +747,13 @@ class _GamePageState extends State<GamePage>
         info = 'Kalan yiyecek: ${b.amount.floor()}';
       } else if (b.kind == BuildKind.tower) {
         info = 'Yakındaki düşmanlara ok atar';
+      } else if (b.kind == BuildKind.smith) {
+        info = 'Geliştirmeler burada araştırılır';
       }
       return Row(
         children: [
-          Expanded(
+          SizedBox(
+            width: 150,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -720,26 +765,28 @@ class _GamePageState extends State<GamePage>
               ],
             ),
           ),
-          ...acts,
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: acts),
+            ),
+          ),
         ],
       );
     }
 
     if (us.isNotEmpty) {
-      var nv = 0, ns = 0, na = 0;
+      final counts = <UnitKind, int>{};
       for (final u in us) {
-        if (u.kind == UnitKind.villager) {
-          nv++;
-        } else if (u.kind == UnitKind.spearman) {
-          ns++;
-        } else {
-          na++;
-        }
+        counts[u.kind] = (counts[u.kind] ?? 0) + 1;
       }
+      final nv = counts[UnitKind.villager] ?? 0;
       final parts = <String>[];
-      if (nv > 0) parts.add('$nv İnsan');
-      if (ns > 0) parts.add('$ns Mızraklı');
-      if (na > 0) parts.add('$na Okçu');
+      for (final k in UnitKind.values) {
+        final n = counts[k];
+        if (n == null) continue;
+        parts.add('$n ${k == UnitKind.villager ? 'İnsan' : unitStats[k]!.name}');
+      }
       String? name;
       if (us.length == 1) name = us.first.name;
       final title =
@@ -752,6 +799,7 @@ class _GamePageState extends State<GamePage>
           BuildKind.tent,
           BuildKind.farm,
           BuildKind.tower,
+          BuildKind.smith,
         ]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;

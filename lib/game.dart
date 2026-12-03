@@ -4,9 +4,31 @@ enum Team { player, enemy, nature }
 
 enum ResType { food, wood, stone, gold }
 
-enum UnitKind { villager, spearman, archer }
+enum UnitKind { villager, spearman, archer, horseman, ram, deer, wolf }
 
-enum BuildKind { hearth, hut, storage, tent, farm, tower }
+bool isAnimal(UnitKind k) => k == UnitKind.deer || k == UnitKind.wolf;
+bool isSoldier(UnitKind k) => k != UnitKind.villager && !isAnimal(k);
+
+enum BuildKind { hearth, hut, storage, tent, farm, tower, smith }
+
+enum Tech { axe, basket, pick, armor, bronzeTip }
+
+class TechInfo {
+  final String name, desc;
+  final int food, wood, gold, minAge;
+  final double time;
+  const TechInfo(this.name, this.desc, this.food, this.wood, this.gold,
+      this.minAge, this.time);
+}
+
+const Map<Tech, TechInfo> techInfo = {
+  Tech.axe: TechInfo('Keskin Balta', 'Odun +%25', 100, 50, 0, 2, 25),
+  Tech.basket: TechInfo('Büyük Sepet', 'Yiyecek +%25', 100, 75, 0, 2, 25),
+  Tech.pick: TechInfo('Sağlam Kazma', 'Taş ve altın +%25', 100, 100, 0, 2, 25),
+  Tech.armor: TechInfo('Deri Zırh', 'Asker canı +%25', 150, 0, 50, 2, 30),
+  Tech.bronzeTip:
+      TechInfo('Bakır Uç', 'Asker saldırısı +2', 100, 0, 100, 3, 35),
+};
 
 enum Difficulty { kolay, orta, zor }
 
@@ -74,6 +96,11 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.spearman:
       UnitStats('Mızraklı', 75, 78, 9, 22, 1.0, 12, 12, 40, 25, 1),
   UnitKind.archer: UnitStats('Okçu', 50, 76, 7, 150, 1.4, 12, 11, 35, 25, 2, 20),
+  UnitKind.horseman:
+      UnitStats('Atlı', 110, 120, 8, 22, 1.1, 16, 14, 60, 0, 3, 40),
+  UnitKind.ram: UnitStats('Koçbaşı', 200, 40, 28, 22, 3.0, 22, 16, 0, 120, 3, 30),
+  UnitKind.deer: UnitStats('Geyik', 25, 60, 0, 0, 1, 0, 11, 0, 0, 1),
+  UnitKind.wolf: UnitStats('Kurt', 40, 88, 4, 18, 1.2, 0, 11, 0, 0, 1),
 };
 
 class BuildStats {
@@ -91,6 +118,7 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.tent: BuildStats('Savaş Çadırı', 54, 350, 25, 120, 0, 1, 0),
   BuildKind.farm: BuildStats('Tarla', 50, 120, 12, 60, 0, 2, 0),
   BuildKind.tower: BuildStats('Gözcü Kulesi', 40, 450, 30, 80, 80, 3, 0),
+  BuildKind.smith: BuildStats('Demirci', 48, 300, 22, 100, 0, 2, 0),
 };
 
 class Entity {
@@ -118,6 +146,8 @@ class Unit extends Entity {
   double walk = 0;
   bool moving = false;
   bool working = false;
+  double flee = 0;
+  double homeX = 0, homeY = 0;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -126,9 +156,10 @@ class Unit extends Entity {
 class Job {
   final UnitKind? unit;
   final bool ageUp;
+  final Tech? tech;
   double left;
   final double total;
-  Job(this.unit, this.ageUp, double t)
+  Job(this.unit, this.ageUp, double t, {this.tech})
       : left = t,
         total = t;
 }
@@ -149,6 +180,7 @@ class ResNode extends Entity {
   final ResType type;
   double amount;
   final double maxAmount;
+  bool carcass = false;
   ResNode(int id, double x, double y, this.type, this.amount, double radius)
       : maxAmount = amount,
         super(id, Team.nature, x, y, 1, radius);
@@ -164,6 +196,7 @@ class Faction {
   int popCap = 0;
   double gatherMul = 1;
   double trainMul = 1;
+  final Set<Tech> techs = {};
   Faction(this.food, this.wood, this.stone);
 }
 
@@ -275,6 +308,7 @@ class Game {
     addUnit(Team.enemy, UnitKind.villager, ex + 40, ey - 75);
     _baseClusters(false);
     _baseClusters(true);
+    _spawnAnimals();
     for (var i = 0; i < 22; i++) {
       final p = _randomFarPoint();
       _cluster(ResType.wood, p.x, p.y, 8 + rng.nextInt(7), 100);
@@ -338,6 +372,38 @@ class Game {
     return false;
   }
 
+  void _spawnAnimals() {
+    void herd(UnitKind k, double cx, double cy, int n) {
+      for (var i = 0; i < n; i++) {
+        final x = (cx + (rng.nextDouble() - 0.5) * 70).clamp(40.0, worldW - 40).toDouble();
+        final y = (cy + (rng.nextDouble() - 0.5) * 70).clamp(40.0, worldH - 40).toDouble();
+        final u = addUnit(Team.nature, k, x, y);
+        u.homeX = cx;
+        u.homeY = cy;
+        u.scan = rng.nextDouble() * 4;
+      }
+    }
+
+    herd(UnitKind.deer, homeX + 380, homeY - 260, 3);
+    herd(UnitKind.deer, worldW - homeX - 380, worldH - homeY + 260, 3);
+    for (var i = 0; i < 8; i++) {
+      final p = _randomFarPoint();
+      herd(UnitKind.deer, p.x, p.y, 3 + rng.nextInt(2));
+    }
+    var wolves = 0;
+    var tries = 0;
+    while (wolves < 6 && tries < 200) {
+      tries++;
+      final p = _randomFarPoint();
+      if (_d(p.x, p.y, homeX, homeY) < 750) continue;
+      if (_d(p.x, p.y, worldW - homeX, worldH - homeY) < 750) continue;
+      herd(UnitKind.wolf, p.x, p.y, 2);
+      wolves++;
+    }
+  }
+
+  bool hasTech(Team t, Tech k) => fac[t]?.techs.contains(k) ?? false;
+
   // ------------------------------------------------------------ yaratma
 
   Unit addUnit(Team team, UnitKind kind, double x, double y, {String? name}) {
@@ -346,6 +412,12 @@ class Game {
     final u = Unit(_nextId++, team, kind, x, y, hero ? s.hp * 1.5 : s.hp,
         s.radius);
     u.name = name;
+    if (isSoldier(kind) && hasTech(team, Tech.armor)) {
+      u.hp *= 1.25;
+      u.maxHp *= 1.25;
+    }
+    u.homeX = x;
+    u.homeY = y;
     ents[u.id] = u;
     return u;
   }
@@ -464,8 +536,12 @@ class Game {
     Entity? best;
     var bd = range;
     for (final e in ents.values) {
-      if (e.dead || e.team == u.team || e.team == Team.nature) continue;
+      if (e.dead || e.team == u.team) continue;
       if (e is! Unit && e is! Building) continue;
+      if (e.team == Team.nature && !(e is Unit && e.kind == UnitKind.wolf)) {
+        continue;
+      }
+      if (u.kind == UnitKind.ram && e is! Building) continue;
       final d = _dist(u, e) - e.radius + (e is Building ? 30 : 0);
       if (d < bd) {
         bd = d;
@@ -560,6 +636,26 @@ class Game {
     f.gold -= s.gold;
     f.pop++;
     b.queue.add(Job(k, false, s.trainTime * f.trainMul));
+    return null;
+  }
+
+  String? research(Team t, Building b, Tech k) {
+    final f = fac[t]!;
+    final ti = techInfo[k]!;
+    if (!b.built || b.kind != BuildKind.smith) return 'Demirci gerekli';
+    if (f.techs.contains(k)) return 'Zaten geliştirildi';
+    for (final j in b.queue) {
+      if (j.tech == k) return 'Zaten araştırılıyor';
+    }
+    if (f.age < ti.minAge) return '${ageNames[ti.minAge]} gerekli';
+    if (f.food < ti.food) return 'Yeterli yiyecek yok';
+    if (f.wood < ti.wood) return 'Yeterli odun yok';
+    if (f.gold < ti.gold) return 'Yeterli altın yok';
+    if (b.queue.length >= 3) return 'Kuyruk dolu';
+    f.food -= ti.food;
+    f.wood -= ti.wood;
+    f.gold -= ti.gold;
+    b.queue.add(Job(null, false, ti.time * f.trainMul, tech: k));
     return null;
   }
 
@@ -659,8 +755,24 @@ class Game {
     }
     projs.removeWhere((p) => p.life <= 0);
     final deadIds = <int>[];
+    final deadDeer = <Unit>[];
     for (final e in ents.values) {
-      if (e.dead) deadIds.add(e.id);
+      if (e.dead) {
+        deadIds.add(e.id);
+        if (e is Unit && e.kind == UnitKind.deer) deadDeer.add(e);
+      }
+    }
+    for (final d in deadDeer) {
+      final c = addRes(ResType.food, d.x, d.y, 140);
+      c.carcass = true;
+      for (final e in ents.values) {
+        if (e is Unit &&
+            !e.dead &&
+            e.kind == UnitKind.villager &&
+            e.targetId == d.id) {
+          orderGather(e, c);
+        }
+      }
     }
     for (final id in deadIds) {
       ents.remove(id);
@@ -758,6 +870,20 @@ class Game {
           final f = fac[b.team]!;
           f.age++;
           if (b.team == Team.player) say('${ageNames[f.age]} başladı!');
+        } else if (j.tech != null) {
+          final f = fac[b.team]!;
+          f.techs.add(j.tech!);
+          if (j.tech == Tech.armor) {
+            for (final e in ents.values) {
+              if (e is Unit && e.team == b.team && isSoldier(e.kind)) {
+                e.hp *= 1.25;
+                e.maxHp *= 1.25;
+              }
+            }
+          }
+          if (b.team == Team.player) {
+            say('${techInfo[j.tech]!.name} geliştirildi!');
+          }
         } else if (j.unit != null) {
           final u = addUnit(b.team, j.unit!, b.x + (rng.nextDouble() - 0.5) * 30,
               b.y + b.radius + 18);
@@ -791,6 +917,10 @@ class Game {
     u.cooldown = max(0.0, u.cooldown - dt);
     u.moving = false;
     u.working = false;
+    if (isAnimal(u.kind)) {
+      _animal(u, dt);
+      return;
+    }
     switch (u.state) {
       case UState.idle:
         _idle(u, dt);
@@ -813,6 +943,66 @@ class Game {
       case UState.attackMove:
         _attackMove(u, dt);
         break;
+    }
+  }
+
+  void _animal(Unit u, double dt) {
+    if (u.kind == UnitKind.deer) {
+      if (u.flee > 0) {
+        u.flee -= dt;
+        _moveToward(u, u.destX, u.destY, dt * 1.15, 4);
+        return;
+      }
+    } else {
+      if (u.state == UState.attack) {
+        if (_d(u.x, u.y, u.homeX, u.homeY) > 450) {
+          u.state = UState.move;
+          u.destX = u.homeX;
+          u.destY = u.homeY;
+          u.targetId = -1;
+          return;
+        }
+        _attack(u, dt);
+        return;
+      }
+      u.scan -= dt;
+      if (u.state != UState.move && u.scan <= 0) {
+        u.scan = 0.5;
+        Unit? best;
+        var bd = 150.0;
+        for (final e in ents.values) {
+          if (e is Unit &&
+              !e.dead &&
+              e.team != Team.nature &&
+              e.kind != UnitKind.ram) {
+            final d = _dist(u, e);
+            if (d < bd) {
+              bd = d;
+              best = e;
+            }
+          }
+        }
+        if (best != null) {
+          u.targetId = best.id;
+          u.state = UState.attack;
+          return;
+        }
+      }
+    }
+    if (u.state == UState.move) {
+      if (_moveToward(u, u.destX, u.destY, dt * 0.45, 4)) {
+        u.state = UState.idle;
+        u.scan = 2 + rng.nextDouble() * 4;
+      }
+      return;
+    }
+    u.scan -= dt;
+    if (u.scan <= 0) {
+      final a = rng.nextDouble() * 2 * pi;
+      final r = rng.nextDouble() * 90;
+      u.destX = (u.homeX + cos(a) * r).clamp(30.0, worldW - 30).toDouble();
+      u.destY = (u.homeY + sin(a) * r).clamp(30.0, worldH - 30).toDouble();
+      u.state = UState.move;
     }
   }
 
@@ -852,7 +1042,11 @@ class Game {
 
   void _attack(Unit u, double dt) {
     final t = ents[u.targetId];
-    if (t == null || t.dead || t.team == u.team || t.team == Team.nature) {
+    if (t == null ||
+        t.dead ||
+        t.team == u.team ||
+        (t is! Unit && t is! Building) ||
+        (u.kind == UnitKind.ram && t is! Building)) {
       _afterTarget(u);
       return;
     }
@@ -866,12 +1060,32 @@ class Game {
     if ((t.x - u.x).abs() > 1) u.face = t.x > u.x ? 1 : -1;
     if (u.cooldown <= 0) {
       var dmg = s.attack;
+      if (isSoldier(u.kind) &&
+          u.kind != UnitKind.ram &&
+          hasTech(u.team, Tech.bronzeTip)) {
+        dmg += 2;
+      }
+      if (t is Unit) {
+        if (u.kind == UnitKind.spearman && t.kind == UnitKind.horseman) {
+          dmg *= 2;
+        }
+        if (t.kind == UnitKind.deer) {
+          final dx = t.x - u.x, dy = t.y - u.y;
+          final dd = max(1.0, sqrt(dx * dx + dy * dy));
+          t.flee = 1.0;
+          if (u.kind == UnitKind.villager) dmg *= 3;
+          t.destX = (t.x + dx / dd * 70).clamp(30.0, worldW - 30).toDouble();
+          t.destY = (t.y + dy / dd * 70).clamp(30.0, worldH - 30).toDouble();
+        }
+      }
       if (t is Building) {
         if (u.kind == UnitKind.villager) {
           dmg *= 0.3;
         } else if (u.kind == UnitKind.archer) {
           dmg *= 0.4;
-        } else {
+        } else if (u.kind == UnitKind.horseman) {
+          dmg *= 0.6;
+        } else if (u.kind != UnitKind.ram) {
           dmg *= 0.8;
         }
       }
@@ -907,11 +1121,21 @@ class Game {
     final rate = (t == ResType.stone
             ? 1.0
             : (t == ResType.gold ? 0.9 : (t == ResType.food ? 1.2 : 1.3))) *
-        fac[u.team]!.gatherMul;
+        fac[u.team]!.gatherMul *
+        _techGather(u.team, t);
     final amt = min(_amountOf(r), rate * dt);
     _take(r, amt);
     u.cargo += amt;
     if (u.cargo >= cargoCap) u.state = UState.returning;
+  }
+
+  double _techGather(Team team, ResType t) {
+    if (t == ResType.wood && hasTech(team, Tech.axe)) return 1.25;
+    if (t == ResType.food && hasTech(team, Tech.basket)) return 1.25;
+    if ((t == ResType.stone || t == ResType.gold) && hasTech(team, Tech.pick)) {
+      return 1.25;
+    }
+    return 1;
   }
 
   void _retarget(Unit u) {
@@ -1079,8 +1303,12 @@ class Game {
     }
 
     if (tent != null && tent.queue.length < 2) {
-      final useArcher = f.age >= 2 && rng.nextBool();
-      train(Team.enemy, tent, useArcher ? UnitKind.archer : UnitKind.spearman);
+      final opts = <UnitKind>[UnitKind.spearman];
+      if (f.age >= 2) opts.add(UnitKind.archer);
+      if (f.age >= 3) opts.add(UnitKind.horseman);
+      var k = opts[rng.nextInt(opts.length)];
+      if (f.age >= 3 && rng.nextDouble() < 0.15) k = UnitKind.ram;
+      train(Team.enemy, tent, k);
     }
 
     if (mil.length >= _botWave && time > cfg.firstAttack) {
