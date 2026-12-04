@@ -1229,6 +1229,46 @@ class _GamePageState extends State<GamePage>
                           child: _panelBody(),
                         ),
                       ),
+                      if (game.ageFx > 0)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Opacity(
+                                opacity: (game.ageFx > 2.4
+                                        ? (3 - game.ageFx) / 0.6
+                                        : min(1.0, game.ageFx / 0.6))
+                                    .clamp(0.0, 1.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      game.bigText,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 34,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 3,
+                                        color: Color(0xFFFFD54F),
+                                        shadows: [
+                                          Shadow(blurRadius: 12, color: Colors.black),
+                                          Shadow(blurRadius: 24, color: Color(0xAAFF8F00)),
+                                        ],
+                                      ),
+                                    ),
+                                    const Text(
+                                      'Binaların ve askerlerin gelişti!',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        color: Colors.white,
+                                        shadows: [Shadow(blurRadius: 8, color: Colors.black)],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (game.messageTimer > 0)
                         Positioned(
                           top: 42,

@@ -471,6 +471,9 @@ class Game {
   }
 
   int fogVersion = 0;
+  double ageFx = 0;
+  double techFx = 0;
+  String bigText = '';
 
   void _updateFog() {
     fogVersion++;
@@ -986,6 +989,8 @@ class Game {
       if (e.hitT > 0) e.hitT -= dt;
       if (e.healT > 0) e.healT -= dt;
     }
+    if (ageFx > 0) ageFx -= dt;
+    if (techFx > 0) techFx -= dt;
     _fogTimer -= dt;
     if (_fogTimer <= 0) {
       _fogTimer = 0.2;
@@ -1138,7 +1143,11 @@ class Game {
         if (j.ageUp) {
           final f = fac[b.team]!;
           f.age++;
-          if (b.team == Team.player) say('${ageNames[f.age]} başladı!');
+          if (b.team == Team.player) {
+            say('${ageNames[f.age]} başladı!');
+            ageFx = 3.0;
+            bigText = ageNames[f.age].toUpperCase();
+          }
         } else if (j.tech != null) {
           final f = fac[b.team]!;
           f.techs.add(j.tech!);
@@ -1152,6 +1161,7 @@ class Game {
           }
           if (b.team == Team.player) {
             say('${techInfo[j.tech]!.name} geliştirildi!');
+            techFx = 2.0;
           }
         } else if (j.unit != null) {
           fac[b.team]!.trained++;
