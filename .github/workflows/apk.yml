@@ -28,6 +28,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
           cp -r "$RUNNER_TEMP/tmpapp/android" ./android
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do cp assets/icon/mipmap-$d/ic_launcher.png android/app/src/main/res/mipmap-$d/ic_launcher.png; done
           sed -i 's/android:label="[^"]*"/android:label="Dartex Age"/' android/app/src/main/AndroidManifest.xml
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>\n    <application|' $M
