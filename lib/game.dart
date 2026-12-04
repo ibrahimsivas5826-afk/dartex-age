@@ -353,6 +353,8 @@ class Game {
   double messageTimer = 0;
   double _botTimer = 0;
   int _botWave = 6;
+  int _botPal = 0;
+  int _botStone = 0;
   final Difficulty diff;
   final BotCfg cfg;
   final List<FloatText> floats = [];
@@ -2231,6 +2233,21 @@ class Game {
       }
     }
 
+    // duvarlar: önce çit halkası, sonra (orta/zor) taş halka
+    if (time > cfg.firstAttack * 0.5 && _botPal < 12 && f.wood >= 60) {
+      if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
+        _botPal++;
+      }
+    } else if (diff != Difficulty.kolay &&
+        f.age >= 2 &&
+        _botPal >= 12 &&
+        _botStone < 12 &&
+        f.stone >= 100) {
+      if (_botWallArc(BuildKind.wall, hearth, 330, _botStone, vills)) {
+        _botStone++;
+      }
+    }
+
     if (f.age >= 3 &&
         f.stone >= 450 &&
         !ents.values.any((e) =>
@@ -2283,6 +2300,20 @@ class Game {
       }
       _botWave = min(30, _botWave + cfg.waveGrow);
     }
+  }
+
+  bool _botWallArc(BuildKind k, Building hearth, double r, int step,
+      List<Unit> vills) {
+    final builders = <Unit>[];
+    for (final v in vills) {
+      if (v.state != UState.build && builders.length < 2) builders.add(v);
+    }
+    if (builders.isEmpty) return false;
+    final a0 = step / 12 * 2 * pi, a1 = (step + 1) / 12 * 2 * pi;
+    final x0 = hearth.x + cos(a0) * r, y0 = hearth.y + sin(a0) * r;
+    final x1 = hearth.x + cos(a1) * r, y1 = hearth.y + sin(a1) * r;
+    placeWall(Team.enemy, k, x0, y0, x1, y1, builders);
+    return true;
   }
 
   void _botAssign(Unit v, Building hearth) {
