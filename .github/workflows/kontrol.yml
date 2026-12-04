@@ -15,3 +15,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Deneme derlemesi (yayinlanmaz)
+        run: |
+          flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
+          cp -r "$RUNNER_TEMP/tmpapp/android" ./android
+          flutter build apk --release
