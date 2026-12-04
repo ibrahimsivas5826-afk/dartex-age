@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'game.dart';
 import 'painters.dart';
+import 'sound.dart';
 
 const int buildNo = int.fromEnvironment('BUILD', defaultValue: 0);
 const String apkUrl =
@@ -43,6 +44,7 @@ Future<int?> latestBuild() async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  Sfx.init();
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
@@ -148,9 +150,13 @@ class _MenuPageState extends State<MenuPage> {
             '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
             '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
             '• Nüfus dolunca Kulübe yap.\n'
-            '• Ocak\'ı veya Savaş Çadırı\'nı seçip haritaya dokun: yeni çıkan birimler bayrağın olduğu yere gider. Ağaca veya madene dokunursan yeni köylüler orada çalışmaya başlar.\n\n'
-            'Hikâye: Her şey Adem ve Havva ile başladı. Önce yiyecek ve odun topla, '
-            'kabileni büyüt, çağ atla ve karşı kabilenin saldırılarına hazır ol.',
+            '• Ocak\'ı veya Savaş Çadırı\'nı seçip haritaya dokun: yeni çıkan birimler bayrağın olduğu yere gider. Ağaca veya madene dokunursan yeni köylüler orada çalışmaya başlar.\n'
+            '• Başlangıçta 3 köylün, 1 Keşif Atlın ve 4 koyunun var. Koyunlara köylüyle dokun: kesilir, köylüler eti toplar. Keşif Atlısı ile haritayı keşfet.\n'
+            '• Düşman köyüne saldırınca köylülerin "Alarm" ile Ocak\'a sığınır. İçerideki her 2 köylü Ocak\'ın attığı oka 1 ok ekler. Tehlike geçince "Alarmı Kapat".\n'
+            '• Ocak\'ta Dokuma (köylü canı) ve El Arabası (daha çok taşıma, daha hızlı yürüme) geliştir.\n'
+            '• Pazar\'da yiyecek, odun ve taşı altınla al ya da altın karşılığı sat. Fiyatlar alıp sattıkça değişir.\n'
+            '• Güç dengesi: Mızraklı atlılara, Atlı okçulara, Okçu mızraklılara karşı üstündür.\n'
+            '• Sağ üstteki hoparlöre dokunarak sesi açıp kapatabilirsin.',
             style: TextStyle(fontSize: 15, height: 1.4),
           ),
         ),
@@ -190,11 +196,6 @@ class _MenuPageState extends State<MenuPage> {
                       letterSpacing: 4,
                       color: Color(0xFFF2D49B),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    "Adem ve Havva'dan başlayan insanlık hikâyesi",
-                    style: TextStyle(fontSize: 15, color: Color(0xFFD8C9A8)),
                   ),
                   const SizedBox(height: 18),
                   const Text('Zorluk seç ve başla:',
@@ -312,6 +313,7 @@ class _GamePageState extends State<GamePage>
     game = widget.loaded ??
         Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
     _ticker = createTicker(_tick)..start();
+    Sfx.startMusic();
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -334,12 +336,16 @@ class _GamePageState extends State<GamePage>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       _save();
+      Sfx.stopMusic();
+    } else if (state == AppLifecycleState.resumed && game.winner == null) {
+      Sfx.startMusic();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Sfx.stopMusic();
     _save();
     _ticker.dispose();
     _fogImg?.dispose();
@@ -377,8 +383,26 @@ class _GamePageState extends State<GamePage>
     });
   }
 
+  bool _endPlayed = false;
+
+  void _playSounds() {
+    if (game.sfx.isEmpty) return;
+    final vr = Rect.fromLTWH(camX - 150, camY - 150, view.width / zoom + 300,
+        view.height / zoom + 300);
+    for (final ev in game.sfx) {
+      if (ev.x < 0 || vr.contains(Offset(ev.x, ev.y))) Sfx.play(ev.name);
+    }
+    game.sfx.clear();
+  }
+
   void _tick(Duration t) {
     _refreshFog();
+    _playSounds();
+    if (game.winner != null && !_endPlayed) {
+      _endPlayed = true;
+      Sfx.stopMusic();
+      Sfx.play(game.winner == Team.player ? 'win' : 'lose');
+    }
     final dts = (t - _last).inMicroseconds / 1e6;
     if (dts > 0 && dts < 1) {
       _saveTimer += dts;
@@ -500,6 +524,16 @@ class _GamePageState extends State<GamePage>
     final units = _selUnits();
     final villagers =
         units.where((u) => u.kind == UnitKind.villager).toList();
+
+    if (hit is Unit &&
+        hit.kind == UnitKind.sheep &&
+        hit.team == Team.player &&
+        villagers.isNotEmpty) {
+      for (final u in villagers) {
+        game.orderAttack(u, hit);
+      }
+      return;
+    }
 
     if (hit != null && hit.team == Team.player) {
       if (hit is Building && villagers.isNotEmpty) {
@@ -673,7 +707,13 @@ class _GamePageState extends State<GamePage>
     );
   }
 
+  void _restartSound() {
+    _endPlayed = false;
+    Sfx.startMusic();
+  }
+
   void _restart() {
+    _restartSound();
     setState(() {
       game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
       sel.clear();
@@ -722,12 +762,25 @@ class _GamePageState extends State<GamePage>
   }
 
   void _selectArmy() =>
-      _selectWhere((u) => u.kind != UnitKind.villager, 'asker');
+      _selectWhere((u) => isSoldier(u.kind) || u.kind == UnitKind.priest, 'asker');
 
   void _selectVillagers() =>
       _selectWhere((u) => u.kind == UnitKind.villager, 'köylü');
 
-  void _selectEveryone() => _selectWhere((u) => true, 'birim');
+  void _selectEveryone() => _selectWhere((u) => !isAnimal(u.kind), 'birim');
+
+  void _toggleAlarm() {
+    final h = game.findBuilding(Team.player, BuildKind.hearth);
+    if (h == null) return;
+    if (h.alarm) {
+      final n = game.alarmOff(Team.player);
+      _toast('Alarm kapandı: $n köylü işe döndü');
+    } else {
+      final n = game.alarmOn(Team.player);
+      _toast('Alarm! $n köylü Ocak\'a sığınıyor');
+    }
+    setState(() {});
+  }
 
   void _startPlacing(BuildKind k) {
     final err = game.costError(Team.player, k);
@@ -813,6 +866,32 @@ class _GamePageState extends State<GamePage>
     );
   }
 
+  Widget _techAct(Building b, Tech k) {
+    final f = me;
+    final ti = techInfo[k]!;
+    final done = f.techs.contains(k);
+    final busy = b.queue.any((j) => j.tech == k);
+    final ageOk = f.age >= ti.minAge;
+    final afford = f.food >= ti.food && f.wood >= ti.wood && f.gold >= ti.gold;
+    return _act(
+        ti.name,
+        done
+            ? '✓ ${ti.desc}'
+            : (busy
+                ? 'Araştırılıyor'
+                : (ageOk
+                    ? _costStr(food: ti.food, wood: ti.wood, gold: ti.gold)
+                    : 'Çağ ${ti.minAge}')),
+        !done && !busy && ageOk && afford, () {
+      if (done) {
+        _toast('${ti.name}: ${ti.desc} (geliştirildi)');
+        return;
+      }
+      final e = game.research(Team.player, b, k);
+      _toast(e ?? '${ti.name} araştırılıyor: ${ti.desc}');
+    });
+  }
+
   Widget _sideBtn(IconData icon, String label, VoidCallback onTap,
       {bool active = false}) {
     return Padding(
@@ -874,6 +953,16 @@ class _GamePageState extends State<GamePage>
               style: const TextStyle(fontSize: 12, color: Color(0xFFF2D49B)),
             ),
           ),
+          GestureDetector(
+            onTap: () async {
+              await Sfx.toggle();
+              if (mounted) setState(() {});
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Icon(Sfx.on ? Icons.volume_up : Icons.volume_off, size: 18),
+            ),
+          ),
           Text(game.isNight ? '🌙 ' : '☀️ ', style: const TextStyle(fontSize: 13)),
           Text('$mm:$ss',
               style: const TextStyle(fontSize: 13, color: Colors.white70)),
@@ -925,6 +1014,14 @@ class _GamePageState extends State<GamePage>
           final e = game.train(Team.player, b, UnitKind.villager);
           if (e != null) _toast(e);
         }));
+        acts.add(_act(b.alarm ? 'Alarmı Kapat' : 'Alarm',
+            b.alarm ? '${b.garrison.length} içeride' : 'Köylüler sığınır', true,
+            _toggleAlarm));
+        for (final k in Tech.values) {
+          final ti = techInfo[k]!;
+          if (ti.at != BuildKind.hearth) continue;
+          acts.add(_techAct(b, k));
+        }
         if (f.age < 3) {
           final n = f.age + 1;
           acts.add(_act('Çağ Atla', _costStr(food: ageFood[n], wood: ageWood[n], stone: ageStone[n], gold: ageGold[n]),
@@ -941,6 +1038,7 @@ class _GamePageState extends State<GamePage>
         for (final k in [
           UnitKind.spearman,
           UnitKind.archer,
+          UnitKind.scout,
           UnitKind.horseman,
           UnitKind.ram,
         ]) {
@@ -961,27 +1059,20 @@ class _GamePageState extends State<GamePage>
         }));
       } else if (b.built && b.kind == BuildKind.smith) {
         for (final k in Tech.values) {
-          final ti = techInfo[k]!;
-          final done = f.techs.contains(k);
-          final busy = b.queue.any((j) => j.tech == k);
-          final ageOk = f.age >= ti.minAge;
-          final afford = f.food >= ti.food && f.wood >= ti.wood && f.gold >= ti.gold;
-          acts.add(_act(
-              ti.name,
-              done
-                  ? '✓ ${ti.desc}'
-                  : (busy
-                      ? 'Araştırılıyor'
-                      : (ageOk
-                          ? _costStr(food: ti.food, wood: ti.wood, gold: ti.gold)
-                          : 'Çağ ${ti.minAge}')),
-              !done && !busy && ageOk && afford, () {
-            if (done) {
-              _toast('${ti.name}: ${ti.desc} (geliştirildi)');
-              return;
-            }
-            final e = game.research(Team.player, b, k);
-            _toast(e ?? '${ti.name} araştırılıyor: ${ti.desc}');
+          if (techInfo[k]!.at != BuildKind.smith) continue;
+          acts.add(_techAct(b, k));
+        }
+      } else if (b.built && b.kind == BuildKind.market) {
+        for (final r in [ResType.food, ResType.wood, ResType.stone]) {
+          final pr = f.price[r.index].round();
+          acts.add(_act('${resNames[r.index]} Al', '100 = $pr🪙', f.gold >= pr, () {
+            final e = game.trade(Team.player, r, true);
+            if (e != null) _toast(e);
+          }));
+          final sellP = (pr * 0.75).round();
+          acts.add(_act('${resNames[r.index]} Sat', '100 → $sellP🪙', true, () {
+            final e = game.trade(Team.player, r, false);
+            if (e != null) _toast(e);
           }));
         }
       }
@@ -993,6 +1084,10 @@ class _GamePageState extends State<GamePage>
             : (j.tech != null ? techInfo[j.tech]!.name : unitStats[j.unit!]!.name);
         info = 'Üretimde: $what '
             '(${j.left.ceil()} sn)  Kuyruk: ${b.queue.length}';
+      } else if (b.built && b.kind == BuildKind.market) {
+        info = 'Kaynak al-sat. Fiyatlar her işlemde değişir';
+      } else if (b.built && b.kind == BuildKind.hearth && b.alarm) {
+        info = 'Alarm: ${b.garrison.length} köylü içeride, ${1 + b.garrison.length ~/ 2} ok atılıyor';
       } else if (b.built &&
           (b.kind == BuildKind.hearth || b.kind == BuildKind.tent)) {
         info = b.hasRally
@@ -1065,6 +1160,7 @@ class _GamePageState extends State<GamePage>
           BuildKind.tower,
           BuildKind.smith,
           BuildKind.temple,
+          BuildKind.market,
         ]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;
@@ -1207,6 +1303,13 @@ class _GamePageState extends State<GamePage>
                                 _sideBtn(Icons.home, 'Ocak', () {
                                   setState(_centerOnHome);
                                 }),
+                                _sideBtn(Icons.notifications_active, 'Alarm',
+                                    _toggleAlarm,
+                                    active: game
+                                            .findBuilding(
+                                                Team.player, BuildKind.hearth)
+                                            ?.alarm ??
+                                        false),
                                 _sideBtn(Icons.close, 'Bırak',
                                     () => setState(sel.clear)),
                               ],

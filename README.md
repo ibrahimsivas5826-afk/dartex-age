@@ -1,6 +1,6 @@
 # Dartex Age
 
-Adem ve Havva'dan başlayan, gerçek zamanlı strateji oyunu (Flutter, Android).
+Taş devrinden başlayan, gerçek zamanlı strateji oyunu (Flutter, Android).
 
 ## APK indir
 
@@ -19,7 +19,7 @@ Uygulamanın iç paket adı (com.dartex.ilk_nesil) güncellemelerin üstüne kur
 ## Oyun
 
 - Amaç: Karşı kabilenin Ocağını yık.
-- Başlangıç: Adem ve Havva, bir Ocak, biraz yiyecek ve odun.
+- Başlangıç: 3 köylü, 1 Keşif Atlısı, 4 koyun ve bir Ocak.
 - Kaynaklar: yiyecek (çalılar, tarla), odun (ağaçlar), taş.
 - Çağlar: Av ve Toplayıcılık, Tarım, Bakır.
 - Birimler: İnsan, Mızraklı, Okçu.

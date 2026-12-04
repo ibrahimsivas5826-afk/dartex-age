@@ -648,6 +648,12 @@ class WorldPainter extends CustomPainter {
         c.drawPath(path, _p(const Color(0xDDFF8F00)));
       }
     }
+    if (b.kind == BuildKind.hearth && (b.garrison.isNotEmpty || b.alarm)) {
+      final bo = Offset(b.x - s.size / 2 + 6, b.y - s.size / 2 - 4);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: bo, width: 30, height: 15),
+          const Radius.circular(7)), _p(b.alarm ? const Color(0xDDB71C1C) : const Color(0xCC000000)));
+      _text(c, '🏠${b.garrison.length}', 10, bo, bold: true);
+    }
     if (sel.contains(b.id) && b.hasRally && b.team == Team.player) {
       final from = Offset(b.x, b.y);
       final to = Offset(b.rallyX, b.rallyY);
@@ -1122,6 +1128,8 @@ class WorldPainter extends CustomPainter {
   void _drawUnit(Canvas c, Unit u) {
     if (u.kind == UnitKind.deer ||
         u.kind == UnitKind.wolf ||
+        u.kind == UnitKind.sheep ||
+        u.kind == UnitKind.scout ||
         u.kind == UnitKind.horseman ||
         u.kind == UnitKind.ram) {
       _drawSpecial(c, u);
@@ -1129,7 +1137,7 @@ class WorldPainter extends CustomPainter {
     }
     final x = u.x, y = u.y;
     final col = teamColor(u.team);
-    final female = u.name == 'Havva' || (u.name == null && u.kind == UnitKind.villager && u.id.isOdd);
+    final female = u.kind == UnitKind.villager && u.id.isOdd;
     final skin = _skins[u.id % _skins.length];
     final hair = _hairs[(u.id ~/ 3) % _hairs.length];
 
@@ -1222,7 +1230,7 @@ class WorldPainter extends CustomPainter {
     c.drawArc(Rect.fromCircle(center: Offset(0, hy - 0.6), radius: 4.7), pi, pi, true,
         _p(hair));
     c.drawCircle(Offset(2.2, hy + 0.2), 0.7, _p(const Color(0xFF1A1A1A)));
-    if (!female && (u.name == 'Adem' || u.kind != UnitKind.villager || u.id % 4 == 0)) {
+    if (!female && (u.kind != UnitKind.villager || u.id % 4 == 0)) {
       c.drawArc(Rect.fromCircle(center: Offset(0.5, hy + 1.5), radius: 3.6), 0.1, pi - 0.2,
           true, _p(hair));
     }
@@ -1441,6 +1449,41 @@ class WorldPainter extends CustomPainter {
         final hand = Offset(4, -14 + bob);
         final tip = hand + Offset(cos(-0.9 + sw) * 12, sin(-0.9 + sw) * 12);
         c.drawLine(hand, tip, _stroke(hBronze ? copper : const Color(0xFFCFCFCF), 2));
+        break;
+      case UnitKind.sheep:
+        final leg = _stroke(const Color(0xFF3A3A3A), 2);
+        c.drawLine(Offset(-5, 3 + bob), Offset(-5 + legA, 9), leg);
+        c.drawLine(Offset(5, 3 + bob), Offset(5 - legA, 9), leg);
+        for (final o in const [
+          Offset(-6, -1), Offset(0, -3), Offset(6, -1), Offset(-3, 2), Offset(3, 2)
+        ]) {
+          c.drawCircle(o + Offset(0, bob), 5.5, _p(const Color(0xFFEDEAE2)));
+        }
+        c.drawOval(Rect.fromCenter(center: Offset(0, -1 + bob), width: 20, height: 12),
+            _stroke(const Color(0x66000000), 0.8));
+        c.drawOval(Rect.fromCenter(center: Offset(11, -3 + bob), width: 7, height: 6),
+            _p(const Color(0xFF3A3A3A)));
+        c.drawCircle(Offset(12.5, -4 + bob), 0.8, _p(Colors.white));
+        c.drawRect(Rect.fromLTWH(-3, -8 + bob, 6, 2), _p(col));
+        break;
+      case UnitKind.scout:
+        _beast(c, u, const Color(0xFFB08A5A), const Color(0xFF6B4A2E), false, bob, legA);
+        final sk = _skins[u.id % _skins.length];
+        final cloak = Path()
+          ..moveTo(-3, -16 + bob)
+          ..lineTo(-10, -6 + bob + (u.moving ? sin(t * 9) * 1.5 : 0))
+          ..lineTo(-2, -7 + bob)
+          ..close();
+        c.drawPath(cloak, _p(col));
+        c.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(-4, -17 + bob, 8, 10), const Radius.circular(3)),
+            _p(const Color(0xFF9C7A54)));
+        c.drawCircle(Offset(0.5, -21 + bob), 4, _p(sk));
+        c.drawArc(Rect.fromCircle(center: Offset(0.5, -21.5 + bob), radius: 4.3), pi, pi,
+            true, _p(const Color(0xFF3B2416)));
+        c.drawLine(Offset(4, -14 + bob), Offset(13, -22 + bob),
+            _stroke(const Color(0xFF6D4C2F), 1.6));
+        c.drawRect(Rect.fromLTWH(-7, -4 + bob, 12, 4), _p(col));
         break;
       case UnitKind.ram:
         final roll = u.walk * 0.15;
