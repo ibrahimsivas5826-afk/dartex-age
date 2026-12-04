@@ -14,7 +14,8 @@ enum UnitKind {
   wolf,
   priest,
   scout,
-  sheep
+  sheep,
+  guard
 }
 
 bool isAnimal(UnitKind k) =>
@@ -22,7 +23,23 @@ bool isAnimal(UnitKind k) =>
 bool isSoldier(UnitKind k) =>
     k != UnitKind.villager && k != UnitKind.priest && !isAnimal(k);
 
-enum BuildKind { hearth, hut, storage, tent, farm, tower, smith, temple, market }
+enum BuildKind {
+  hearth,
+  hut,
+  storage,
+  tent,
+  farm,
+  tower,
+  smith,
+  temple,
+  market,
+  palisade,
+  wall,
+  castle
+}
+
+bool isWall(BuildKind k) => k == BuildKind.palisade || k == BuildKind.wall;
+const double wallSeg = 24;
 
 enum Tech { axe, basket, pick, armor, bronzeTip, loom, wheelbarrow }
 
@@ -132,6 +149,8 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.scout:
       UnitStats('Keşif Atlısı', 60, 140, 3, 20, 1.6, 10, 13, 80, 0, 1),
   UnitKind.sheep: UnitStats('Koyun', 20, 38, 0, 0, 1, 0, 10, 0, 0, 1),
+  UnitKind.guard:
+      UnitStats('Muhafız', 170, 72, 13, 22, 1.2, 18, 13, 70, 0, 3, 60),
   UnitKind.priest:
       UnitStats('Din Adamı', 45, 66, 0, 0, 1.0, 14, 11, 60, 0, 2, 40),
   UnitKind.wolf: UnitStats('Kurt', 40, 88, 4, 18, 1.2, 0, 11, 0, 0, 1),
@@ -155,6 +174,9 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.smith: BuildStats('Demirci', 48, 300, 22, 100, 0, 2, 0),
   BuildKind.temple: BuildStats('İbadethane', 56, 500, 35, 120, 60, 2, 0),
   BuildKind.market: BuildStats('Pazar', 56, 400, 30, 150, 0, 2, 0),
+  BuildKind.palisade: BuildStats('Çit Duvar', 24, 220, 3, 3, 0, 1, 0),
+  BuildKind.wall: BuildStats('Taş Duvar', 24, 900, 6, 0, 6, 2, 0),
+  BuildKind.castle: BuildStats('Kale', 84, 3000, 70, 150, 450, 3, 10),
 };
 
 class Entity {
@@ -186,6 +208,8 @@ class Unit extends Entity {
   double flee = 0;
   double homeX = 0, homeY = 0;
   double sfxT = 0;
+  int blockedBy = -1;
+  double blockT = 0;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -287,6 +311,11 @@ class Faction {
 double _n(Object? v) => (v as num).toDouble();
 
 const double dayLength = 300;
+
+class Offset2 {
+  final double x, y;
+  const Offset2(this.x, this.y);
+}
 
 class SoundEv {
   final String name;
@@ -597,6 +626,10 @@ class Game {
           r = 90;
         } else if (e.kind == BuildKind.tower) {
           r = 320;
+        } else if (e.kind == BuildKind.castle) {
+          r = 380;
+        } else if (isWall(e.kind)) {
+          r = 80;
         } else {
           r = 230;
         }
@@ -980,11 +1013,15 @@ class Game {
     if (k == UnitKind.villager && b.kind != BuildKind.hearth) {
       return 'İnsanlar Ocak\'ta üretilir';
     }
+    if (k == UnitKind.guard && b.kind != BuildKind.castle) {
+      return 'Muhafız Kale\'de yetişir';
+    }
     if (k == UnitKind.priest && b.kind != BuildKind.temple) {
       return 'Din Adamı İbadethane\'de yetişir';
     }
     if (k != UnitKind.villager &&
         k != UnitKind.priest &&
+        k != UnitKind.guard &&
         b.kind != BuildKind.tent) {
       return 'Askerler Savaş Çadırı\'nda üretilir';
     }
@@ -1198,6 +1235,68 @@ class Game {
     return costError(t, k) ?? spaceError(k, x, y);
   }
 
+  /// Duvar çizgisinin parça noktaları (başlangıçtan bitişe).
+  List<Offset2> wallPoints(double x0, double y0, double x1, double y1) {
+    final d = _d(x0, y0, x1, y1);
+    final n = max(1, (d / wallSeg).round() + 1);
+    final pts = <Offset2>[];
+    for (var i = 0; i < n; i++) {
+      final k = n == 1 ? 0.0 : i / (n - 1);
+      pts.add(Offset2(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k));
+    }
+    return pts;
+  }
+
+  bool _wallSpotOk(double x, double y) {
+    if (x < 20 || y < 20 || x > worldW - 20 || y > worldH - 20) return false;
+    for (final e in ents.values) {
+      if (e.dead) continue;
+      if (e is Building) {
+        final lim = isWall(e.kind) ? wallSeg * 0.6 : e.radius + 14;
+        if (_d(x, y, e.x, e.y) < lim) return false;
+      } else if (e is ResNode) {
+        if (_d(x, y, e.x, e.y) < e.radius + 12) return false;
+      }
+    }
+    return true;
+  }
+
+  /// Kaç parça kurulabilir, toplam maliyet.
+  (int, int, int) wallPlan(
+      Team t, BuildKind k, double x0, double y0, double x1, double y1) {
+    final s = buildStats[k]!;
+    var n = 0;
+    for (final p in wallPoints(x0, y0, x1, y1)) {
+      if (_wallSpotOk(p.x, p.y)) n++;
+    }
+    return (n, n * s.wood, n * s.stone);
+  }
+
+  String? placeWall(Team t, BuildKind k, double x0, double y0, double x1,
+      double y1, List<Unit> builders) {
+    final ce = costError(t, k);
+    if (ce != null) return ce;
+    final f = fac[t]!;
+    final s = buildStats[k]!;
+    Building? first;
+    var made = 0;
+    for (final p in wallPoints(x0, y0, x1, y1)) {
+      if (!_wallSpotOk(p.x, p.y)) continue;
+      if (f.wood < s.wood || f.stone < s.stone) break;
+      f.wood -= s.wood;
+      f.stone -= s.stone;
+      final b = addBuilding(t, k, p.x, p.y, built: false);
+      first ??= b;
+      made++;
+    }
+    if (first == null) return 'Buraya duvar kurulamaz';
+    for (final u in builders) {
+      orderBuild(u, first);
+    }
+    if (t == Team.player) say('$made parça duvar kuruluyor');
+    return null;
+  }
+
   String? place(Team t, BuildKind k, double x, double y, List<Unit> builders) {
     final err = canPlace(t, k, x, y);
     if (err != null) return err;
@@ -1238,6 +1337,7 @@ class Game {
     _toGarrison.clear();
     if (_horn > 0) _horn -= dt;
     _separate(dt);
+    _wallCollide(dt);
     _botUpdate(dt);
     for (final p in projs) {
       p.life -= dt;
@@ -1333,6 +1433,56 @@ class Game {
     }
   }
 
+  void _wallCollide(double dt) {
+    final walls = <Building>[];
+    for (final e in ents.values) {
+      if (e is Building && !e.dead && (isWall(e.kind) || e.kind == BuildKind.castle)) {
+        walls.add(e);
+      }
+    }
+    for (final e in ents.values) {
+      if (e is! Unit || e.dead) continue;
+      var blocked = -1;
+      for (final w in walls) {
+        if (w.team == e.team) continue;
+        if (!w.built && w.progress < 0.3) continue;
+        final h = w.radius + e.radius - 2;
+        final dx = e.x - w.x, dy = e.y - w.y;
+        if (dx.abs() >= h || dy.abs() >= h) continue;
+        final px = h - dx.abs(), py = h - dy.abs();
+        if (px < py) {
+          e.x += dx >= 0 ? px : -px;
+        } else {
+          e.y += dy >= 0 ? py : -py;
+        }
+        blocked = w.id;
+      }
+      if (blocked >= 0) {
+        e.blockedBy = blocked;
+        e.blockT += dt;
+      } else {
+        e.blockT = max(0.0, e.blockT - dt * 2);
+        if (e.blockT <= 0) e.blockedBy = -1;
+      }
+      if (e.blockT > 0.8 &&
+          e.blockedBy >= 0 &&
+          e.team != Team.nature &&
+          e.kind != UnitKind.sheep &&
+          e.kind != UnitKind.priest &&
+          e.state != UState.attack &&
+          e.state != UState.idle) {
+        final w = ents[e.blockedBy];
+        if (w != null && !w.dead) {
+          final keep = e.state == UState.attackMove;
+          e.state = UState.attack;
+          e.targetId = w.id;
+          e.hasDest = keep || e.hasDest;
+          e.blockT = 0;
+        }
+      }
+    }
+  }
+
   void _separate(double dt) {
     final us = <Unit>[];
     for (final e in ents.values) {
@@ -1382,7 +1532,8 @@ class Game {
         }
       }
     }
-    if (b.kind == BuildKind.hearth) {
+    if (b.kind == BuildKind.hearth || b.kind == BuildKind.castle) {
+      final castle = b.kind == BuildKind.castle;
       b.cooldown = max(0.0, b.cooldown - dt);
       if (b.cooldown <= 0) {
         final targets = <Unit>[];
@@ -1392,17 +1543,17 @@ class Game {
               e.team != b.team &&
               (e.team != Team.nature || e.kind == UnitKind.wolf) &&
               e.kind != UnitKind.sheep &&
-              _d(b.x, b.y, e.x, e.y) <= 270) {
+              _d(b.x, b.y, e.x, e.y) <= (castle ? 320 : 270)) {
             targets.add(e);
           }
         }
         if (targets.isNotEmpty) {
           targets.sort((a, c) =>
               _d(b.x, b.y, a.x, a.y).compareTo(_d(b.x, b.y, c.x, c.y)));
-          final n = min(8, 1 + b.garrison.length ~/ 2);
+          final n = castle ? 5 : min(8, 1 + b.garrison.length ~/ 2);
           for (var i = 0; i < n; i++) {
             final tg = targets[i % targets.length];
-            tg.hp -= 4;
+            tg.hp -= castle ? 6 : 4;
             tg.hitT = 0.2;
             projs.add(Proj(b.x + (i - n / 2) * 5, b.y - 30, tg.x, tg.y, 0.35));
           }
@@ -1954,6 +2105,27 @@ class Game {
   }
 
   void _afterBuild(Unit u, Building b) {
+    if (isWall(b.kind) || b.kind == BuildKind.castle) {
+      Building? next;
+      var bd = 320.0;
+      for (final e in ents.values) {
+        if (e is Building &&
+            !e.dead &&
+            !e.built &&
+            e.team == u.team &&
+            (isWall(e.kind) || e.kind == BuildKind.castle)) {
+          final d = _dist(u, e);
+          if (d < bd) {
+            bd = d;
+            next = e;
+          }
+        }
+      }
+      if (next != null) {
+        orderBuild(u, next);
+        return;
+      }
+    }
     if (b.kind == BuildKind.farm) {
       if (u.cargoType != ResType.food) u.cargo = 0;
       u.cargoType = ResType.food;
@@ -2057,6 +2229,17 @@ class Game {
           repairing++;
         }
       }
+    }
+
+    if (f.age >= 3 &&
+        f.stone >= 450 &&
+        !ents.values.any((e) =>
+            e is Building && e.team == Team.enemy && e.kind == BuildKind.castle)) {
+      _botBuild(BuildKind.castle, hearth, vills);
+    }
+    final castle = findBuilding(Team.enemy, BuildKind.castle);
+    if (castle != null && castle.built && castle.queue.isEmpty) {
+      train(Team.enemy, castle, UnitKind.guard);
     }
 
     if (tent == null &&

@@ -156,6 +156,8 @@ class _MenuPageState extends State<MenuPage> {
             '• Ocak\'ta Dokuma (köylü canı) ve El Arabası (daha çok taşıma, daha hızlı yürüme) geliştir.\n'
             '• Pazar\'da yiyecek, odun ve taşı altınla al ya da altın karşılığı sat. Fiyatlar alıp sattıkça değişir.\n'
             '• Güç dengesi: Mızraklı atlılara, Atlı okçulara, Okçu mızraklılara karşı üstündür.\n'
+            '• Duvar: köylü seç, "Çit Duvar" ya da "Taş Duvar"a bas. İşareti başlangıca getirip "Başlangıç", sonra bitişe getirip "İnşa Et". Düşman duvardan geçemez, yıkmak zorunda kalır. Senin birimlerin kendi duvarından geçebilir.\n'
+            '• Kale (Bakır Çağı): çok sağlam, uzağa 5 ok birden atar, Muhafız yetiştirir.\n'
             '• Sağ üstteki hoparlöre dokunarak sesi açıp kapatabilirsin.',
             style: TextStyle(fontSize: 15, height: 1.4),
           ),
@@ -303,6 +305,7 @@ class _GamePageState extends State<GamePage>
   final Set<int> sel = {};
   bool selectMode = false;
   BuildKind? placing;
+  Offset? wallStart;
   int speed = 1;
   bool paused = false;
   Offset? boxA, boxB;
@@ -788,7 +791,10 @@ class _GamePageState extends State<GamePage>
       _toast(err);
       return;
     }
-    setState(() => placing = k);
+    setState(() {
+      placing = k;
+      wallStart = null;
+    });
   }
 
   Offset get _screenCenterWorld =>
@@ -802,6 +808,24 @@ class _GamePageState extends State<GamePage>
         _selUnits().where((u) => u.kind == UnitKind.villager).toList();
     if (villagers.isEmpty) {
       _toast('Önce bir insan seç');
+      return;
+    }
+    if (isWall(k)) {
+      if (wallStart == null) {
+        setState(() => wallStart = c);
+        _toast('Şimdi haritayı kaydırıp duvarın bitişini seç');
+        return;
+      }
+      final e = game.placeWall(Team.player, k, wallStart!.dx, wallStart!.dy,
+          c.dx, c.dy, villagers);
+      if (e != null) {
+        _toast(e);
+        return;
+      }
+      setState(() {
+        placing = null;
+        wallStart = null;
+      });
       return;
     }
     final err = game.place(Team.player, k, c.dx, c.dy, villagers);
@@ -976,6 +1000,42 @@ class _GamePageState extends State<GamePage>
     final us = _selUnits();
     final f = me;
 
+    if (placing != null && isWall(placing!)) {
+      final k = placing!;
+      final c = _screenCenterWorld;
+      final st = buildStats[k]!;
+      String msg;
+      String cost;
+      var ok = true;
+      if (wallStart == null) {
+        msg = '${st.name}: ortadaki işareti duvarın BAŞLANGICINA getir, "Başlangıç"a bas.';
+        cost = 'parça başı ${_costStr(wood: st.wood, stone: st.stone)}';
+      } else {
+        final plan = game.wallPlan(
+            Team.player, k, wallStart!.dx, wallStart!.dy, c.dx, c.dy);
+        final ce = game.costError(Team.player, k);
+        ok = plan.$1 > 0 && ce == null;
+        msg = '${st.name}: işareti BİTİŞE getir. ${plan.$1} parça';
+        cost = _costStr(wood: plan.$2, stone: plan.$3);
+        if (me.wood < plan.$2 || me.stone < plan.$3) {
+          msg += ' (kaynak yetene kadar kurulur)';
+        }
+      }
+      return Row(
+        children: [
+          Expanded(
+            child: Text(msg,
+                style: const TextStyle(fontSize: 13, color: Colors.white)),
+          ),
+          _act(wallStart == null ? 'Başlangıç' : 'İnşa Et', cost, ok, _confirmPlace),
+          _act('İptal', '', true, () => setState(() {
+                placing = null;
+                wallStart = null;
+              })),
+        ],
+      );
+    }
+
     if (placing != null) {
       final k = placing!;
       final c = _screenCenterWorld;
@@ -1050,6 +1110,13 @@ class _GamePageState extends State<GamePage>
             if (e != null) _toast(e);
           }));
         }
+      } else if (b.built && b.kind == BuildKind.castle) {
+        final st = unitStats[UnitKind.guard]!;
+        acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
+            f.food >= st.food && f.gold >= st.gold, () {
+          final e = game.train(Team.player, b, UnitKind.guard);
+          if (e != null) _toast(e);
+        }));
       } else if (b.built && b.kind == BuildKind.temple) {
         final st = unitStats[UnitKind.priest]!;
         acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
@@ -1161,6 +1228,9 @@ class _GamePageState extends State<GamePage>
           BuildKind.smith,
           BuildKind.temple,
           BuildKind.market,
+          BuildKind.palisade,
+          BuildKind.wall,
+          BuildKind.castle,
         ]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;
@@ -1242,8 +1312,9 @@ class _GamePageState extends State<GamePage>
           var ghostOk = false;
           if (placing != null) {
             ghost = _screenCenterWorld;
-            ghostOk =
-                game.canPlace(Team.player, placing!, ghost.dx, ghost.dy) == null;
+            ghostOk = isWall(placing!)
+                ? game.costError(Team.player, placing!) == null
+                : game.canPlace(Team.player, placing!, ghost.dx, ghost.dy) == null;
           }
           Rect? box;
           if (boxA != null && boxB != null) box = Rect.fromPoints(boxA!, boxB!);
@@ -1259,7 +1330,7 @@ class _GamePageState extends State<GamePage>
                   onScaleEnd: _onScaleEnd,
                   child: CustomPaint(
                     painter: WorldPainter(game, camX, camY, zoom, Set<int>.of(sel),
-                        ghost, placing, ghostOk, box, _fogImg),
+                        ghost, placing, ghostOk, box, _fogImg, wallStart),
                     size: Size.infinite,
                   ),
                 ),
