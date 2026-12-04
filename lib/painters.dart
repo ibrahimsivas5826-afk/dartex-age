@@ -1046,6 +1046,43 @@ class WorldPainter extends CustomPainter {
         c.drawRect(Rect.fromLTWH(x + 6, y + 10, 6, 6), _p(const Color(0xFF3A3A3A)));
         c.drawRect(Rect.fromLTWH(x - 22, y + 14, 44, 2), _p(col));
         break;
+      case BuildKind.market:
+        _shadow(c, x + 5, y + 20, 74, 20);
+        if (age >= 2) _foundation(c, x, y + 16, 60);
+        final post = _stroke(const Color(0xFF6D4C2F), 2.6);
+        for (final px in [-26.0, 26.0]) {
+          c.drawLine(Offset(x + px, y + 16), Offset(x + px, y - 18), post);
+        }
+        c.drawRect(Rect.fromLTWH(x - 24, y + 2, 48, 12), _p(const Color(0xFF8B6A3E)));
+        c.drawRect(Rect.fromLTWH(x - 24, y + 2, 48, 12), _stroke(const Color(0xFF5D4027), 1.2));
+        for (final o in const [Offset(-18, -3), Offset(-6, -4), Offset(6, -3), Offset(17, -4)]) {
+          c.drawOval(Rect.fromCenter(center: Offset(x + o.dx, y + 2 + o.dy), width: 9, height: 7),
+              _p(o.dx < 0 ? const Color(0xFFD84C3A) : const Color(0xFFE8C14A)));
+        }
+        c.drawOval(Rect.fromCenter(center: Offset(x + 30, y + 10), width: 8, height: 12),
+            _p(const Color(0xFFB5523B)));
+        final aw = Path()
+          ..moveTo(x - 32, y - 14)
+          ..lineTo(x - 24, y - 30)
+          ..lineTo(x + 24, y - 30)
+          ..lineTo(x + 32, y - 14)
+          ..close();
+        c.save();
+        c.clipPath(aw);
+        for (var i = 0; i < 9; i++) {
+          c.drawRect(Rect.fromLTWH(x - 34 + i * 8, y - 32, 4, 20),
+              _p(i.isEven ? col : const Color(0xFFF3EBD8)));
+          c.drawRect(Rect.fromLTWH(x - 30 + i * 8, y - 32, 4, 20),
+              _p(i.isEven ? const Color(0xFFF3EBD8) : col));
+        }
+        c.restore();
+        c.drawPath(aw, _stroke(const Color(0xFF5D4027), 1.2));
+        for (var i = 0; i < 8; i++) {
+          c.drawArc(Rect.fromLTWH(x - 32 + i * 8, y - 18, 8, 8), 0, pi, true,
+              _p(i.isEven ? col : const Color(0xFFF3EBD8)));
+        }
+        if (age == 3) c.drawCircle(Offset(x, y - 32), 2.5, _p(copper));
+        break;
       case BuildKind.temple:
         _shadow(c, x + 5, y + 22, 76, 22);
         final glowA = ((sin(t * 2) + 1) / 2 * 40 + 20).round();
