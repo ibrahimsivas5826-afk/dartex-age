@@ -340,9 +340,13 @@ class WorldPainter extends CustomPainter {
     const n = Game.gridN;
     final sand = Paint()
       ..color = const Color(0xFFD9C38F)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-    final shallow = Paint()..color = const Color(0xFF4F9AB8);
-    final deep = Paint()..color = const Color(0xFF2E6F97);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
+    final shallow = Paint()
+      ..color = const Color(0xFF4F9AB8)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
+    final deep = Paint()
+      ..color = const Color(0xFF2E6F97)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
     bool w(int x, int y) => x >= 0 && y >= 0 && x < n && y < n && g.water[y * n + x] == 1;
     for (var pass = 0; pass < 3; pass++) {
       for (var y = 0; y < n; y++) {
@@ -350,9 +354,9 @@ class WorldPainter extends CustomPainter {
           if (!w(x, y)) continue;
           final o = Offset(x * wallSeg + 12, y * wallSeg + 12);
           if (pass == 0) {
-            c.drawCircle(o, 22, sand);
+            c.drawCircle(o, 20, sand);
           } else if (pass == 1) {
-            c.drawCircle(o, 16.5, shallow);
+            c.drawRect(Rect.fromCenter(center: o, width: 25, height: 25), shallow);
           } else {
             var inner = true;
             for (var dy = -1; dy <= 1 && inner; dy++) {
@@ -363,7 +367,7 @@ class WorldPainter extends CustomPainter {
                 }
               }
             }
-            if (inner) c.drawCircle(o, 15, deep);
+            if (inner) c.drawRect(Rect.fromCenter(center: o, width: 26, height: 26), deep);
           }
         }
       }
