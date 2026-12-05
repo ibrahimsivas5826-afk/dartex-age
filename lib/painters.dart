@@ -646,34 +646,80 @@ class WorldPainter extends CustomPainter {
           _stroke(const Color(0x30000000), stone ? 22 : 14));
     }
     if (stone) {
-      const face = Color(0xFF9E9684), top = Color(0xFFC9C1AE), edge = Color(0xFF6E685B);
+      const top = Color(0xFFCFC7B4), face = Color(0xFFA39A87), edge = Color(0xFF6E685B);
+      const hgt = 13.0, thick = 13.0;
+      final topY = const Offset(0, -hgt);
+      final butt = (Color cc, double w) => Paint()
+        ..color = cc
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.butt;
+      // ön yüzler (yalnızca yatay/çapraz bölümlerde görünür)
       for (final l in links) {
-        c.drawLine(o + const Offset(0, 2), o + l + const Offset(0, 2), _stroke(edge, 21));
-        c.drawLine(o + const Offset(0, 2), o + l + const Offset(0, 2), _stroke(face, 18));
-      }
-      for (final l in links) {
-        c.drawLine(o + const Offset(0, -7), o + l + const Offset(0, -7), _stroke(edge, 15));
-        c.drawLine(o + const Offset(0, -7), o + l + const Offset(0, -7), _stroke(top, 12));
         final len = l.distance;
-        if (len > 1) {
-          final dir = l / len;
-          for (var t0 = 3.0; t0 < len; t0 += 7) {
-            final q = o + dir * t0 + const Offset(0, -12);
-            c.drawRect(Rect.fromCenter(center: q, width: 4, height: 4), _p(top));
-            c.drawRect(Rect.fromCenter(center: q, width: 4, height: 4), _stroke(edge, 0.8));
-          }
+        if (len < 1) continue;
+        final u = l / len;
+        var n = Offset(-u.dy, u.dx);
+        if (n.dy < 0) n = -n;
+        if (n.dy < 0.3) continue;
+        final a = o + n * (thick / 2), b = o + l + n * (thick / 2);
+        final quad = Path()
+          ..moveTo(a.dx, a.dy + topY.dy)
+          ..lineTo(b.dx, b.dy + topY.dy)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(a.dx, a.dy)
+          ..close();
+        c.drawPath(quad, _p(face));
+        c.save();
+        c.clipPath(quad);
+        final lp = _stroke(const Color(0xFF857C6B), 0.9);
+        for (var yy = -hgt + 4.3; yy < 0; yy += 4.3) {
+          c.drawLine(a + Offset(0, yy), b + Offset(0, yy), lp);
         }
-        c.drawLine(o + const Offset(0, 10), o + l + const Offset(0, 10), _stroke(col, 2));
+        for (var t0 = 0.0; t0 < len; t0 += 7) {
+          final q = a + u * t0;
+          final off = ((t0 / 7).floor().isEven) ? 0.0 : 3.5;
+          c.drawLine(q + Offset(off, -hgt), q + Offset(off, -hgt + 4.3), lp);
+          c.drawLine(q + Offset(off + 3.5, -hgt + 4.3), q + Offset(off + 3.5, -hgt + 8.6), lp);
+        }
+        c.restore();
+        c.drawLine(a, b, butt(col, 2));
+        c.drawLine(a, b, _stroke(const Color(0x66000000), 0.8));
       }
-      if (links.length != 2 ||
-          (links[0] + links[1]).distance > 1) {
-        // uç, köşe ya da tek parça: küçük kule
-        _stoneWall(c, Rect.fromLTWH(b.x - 10, b.y - 16, 20, 26));
-        for (var i = 0; i < 3; i++) {
-          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 21, 5, 6), _p(top));
-          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 21, 5, 6), _stroke(edge, 0.9));
+      // üst yürüyüş yolu
+      for (final l in links) {
+        c.drawLine(o + topY, o + l + topY, butt(edge, thick + 2));
+      }
+      c.drawRect(Rect.fromCenter(center: o + topY, width: thick + 2, height: thick + 2), _p(edge));
+      for (final l in links) {
+        c.drawLine(o + topY, o + l + topY, butt(top, thick - 1));
+        c.drawLine(o + topY, o + l + topY, butt(const Color(0xFFB9B19D), 3));
+      }
+      c.drawRect(Rect.fromCenter(center: o + topY, width: thick - 1, height: thick - 1), _p(top));
+      // mazgallar: ön kenar boyunca
+      for (final l in links) {
+        final len = l.distance;
+        if (len < 1) continue;
+        final u = l / len;
+        var n = Offset(-u.dy, u.dx);
+        if (n.dy < 0) n = -n;
+        if (n.dy.abs() < 0.3) n = Offset(n.dx.sign, 0);
+        for (var t0 = 2.0; t0 < len; t0 += 6) {
+          final q = o + topY + u * t0 + n * (thick / 2 - 2);
+          final rr = Rect.fromCenter(center: q + const Offset(0, -2), width: 3.6, height: 4.5);
+          c.drawRect(rr, _p(top));
+          c.drawRect(rr, _stroke(edge, 0.8));
         }
-        c.drawRect(Rect.fromLTWH(b.x - 10, b.y + 8, 20, 2), _p(col));
+      }
+      final straight = links.length == 2 && (links[0] + links[1]).distance < 1;
+      if (!straight) {
+        // uç, köşe ya da tek parça: küçük kule
+        _stoneWall(c, Rect.fromLTWH(b.x - 10, b.y - 22, 20, 26));
+        for (var i = 0; i < 3; i++) {
+          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 27, 5, 6), _p(top));
+          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 27, 5, 6), _stroke(edge, 0.9));
+        }
+        c.drawRect(Rect.fromLTWH(b.x - 10, b.y + 2, 20, 2), _p(col));
       }
     } else {
       final stake = _p(const Color(0xFF8B6A3E));

@@ -2618,8 +2618,19 @@ class Game {
       }
     }
 
+    // çağ atlama vakti geldiyse kaynak biriktir
+    final ageTime = f.age == 1 ? cfg.age2 : cfg.age3;
+    final saving = f.age < 3 &&
+        time > ageTime &&
+        !hearth.queue.any((j) => j.ageUp) &&
+        vills.length >= cfg.vills ~/ 2;
+    if (saving) {
+      final e = ageUp(Team.enemy, hearth);
+      if (e == null) return;
+    }
+
     // duvarlar: önce çit halkası, sonra (orta/zor) taş halka
-    if (time > cfg.firstAttack * 0.5 && _botPal < 12 && f.wood >= 60) {
+    if (!saving && time > cfg.firstAttack * 0.5 && _botPal < 12 && f.wood >= 60) {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
@@ -2685,7 +2696,7 @@ class Game {
       if (priests < 2) train(Team.enemy, temple, UnitKind.priest);
     }
 
-    if (tent != null && tent.queue.length < 2) {
+    if (tent != null && tent.queue.length < 2 && !saving) {
       final opts = <UnitKind>[UnitKind.spearman];
       if (f.age >= 2) opts.add(UnitKind.archer);
       if (f.age >= 3) opts.add(UnitKind.horseman);
