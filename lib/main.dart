@@ -297,7 +297,6 @@ class _GamePageState extends State<GamePage>
   BuildKind? placing;
   int _demolishArm = -1;
   Offset? wallStart;
-  int speed = 1;
   bool paused = false;
   Offset? boxA, boxB;
 
@@ -410,8 +409,10 @@ class _GamePageState extends State<GamePage>
     if (dt > 0.1) dt = 0.1;
     if (dt < 0) dt = 0;
     if (!paused) {
-      for (var i = 0; i < speed; i++) {
-        game.update(dt);
+      final steps = game.gameSpeed.ceil().clamp(1, 4);
+      final sdt = dt * game.gameSpeed / steps;
+      for (var i = 0; i < steps; i++) {
+        game.update(sdt);
       }
     }
     sel.removeWhere((id) {
@@ -720,10 +721,10 @@ class _GamePageState extends State<GamePage>
           rivalCiv: old.civOf(Team.enemy),
           mapType: old.mapType,
           size: sz);
+      game.gameSpeed = old.gameSpeed;
       sel.clear();
       placing = null;
       paused = false;
-      speed = 1;
       _centered = false;
     });
   }
@@ -1428,9 +1429,6 @@ class _GamePageState extends State<GamePage>
                             ),
                             Column(
                               children: [
-                                _sideBtn(Icons.speed, 'Hız ${speed}x',
-                                    () => setState(() => speed = speed == 1 ? 2 : 1),
-                                    active: speed == 2),
                                 _sideBtn(paused ? Icons.play_arrow : Icons.pause,
                                     paused ? 'Devam' : 'Durdur',
                                     () => setState(() => paused = !paused),

@@ -116,6 +116,13 @@ const Map<MapType, List<String>> mapTypeInfo = {
 
 enum MapSize { small, medium, large }
 
+const List<List<Object>> speedInfo = [
+  ['Yavaş', '🐢', 0.75],
+  ['Normal', '🚶', 1.0],
+  ['Hızlı', '🏃', 1.5],
+  ['Çok Hızlı', '⚡', 2.0],
+];
+
 const Map<MapSize, List<Object>> mapSizeInfo = {
   MapSize.small: ['Küçük', 2000.0],
   MapSize.medium: ['Orta', 2600.0],
@@ -441,6 +448,8 @@ class Game {
   int _botGates = 0;
   final Difficulty diff;
   final MapType mapType;
+  /// Oyun hızı çarpanı (oyun kurarken seçilir).
+  double gameSpeed = 1;
   final BotCfg cfg;
   final List<FloatText> floats = [];
   final List<Decal> decals = [];
@@ -656,6 +665,7 @@ class Game {
       'diff': diff.index,
       'ws': worldW,
       'mt': mapType.index,
+      'gs': gameSpeed,
       'time': time,
       'next': _nextId,
       'wave': _botWave,
@@ -676,6 +686,8 @@ class Game {
     final g = Game._empty(DateTime.now().millisecondsSinceEpoch & 0xffff,
         Difficulty.values[j['diff'] as int],
         mt is int ? MapType.values[mt] : MapType.lakes);
+    final gs = j['gs'];
+    if (gs is num) g.gameSpeed = gs.toDouble();
     g.time = _n(j['time']);
     g._nextId = j['next'] as int;
     g._botWave = j['wave'] as int;

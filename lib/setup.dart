@@ -309,6 +309,7 @@ class _SetupPageState extends State<SetupPage> {
   Civ? rival; // null = rastgele
   MapType map = MapType.lakes;
   MapSize size = MapSize.medium;
+  int speedIx = 1;
   Difficulty diff = Difficulty.orta;
 
   Widget _section(String title, Widget child) => Padding(
@@ -372,6 +373,7 @@ class _SetupPageState extends State<SetupPage> {
     final rc = rival ?? others[rnd.nextInt(others.length)];
     final g = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, diff,
         civ: civ, rivalCiv: rc, mapType: map, size: size);
+    g.gameSpeed = speedInfo[speedIx][2] as double;
     g.say('Rakibin: ${civInfo[rc]!.name} ${civInfo[rc]!.emoji}');
     Navigator.of(context).pop(g);
   }
@@ -466,6 +468,17 @@ class _SetupPageState extends State<SetupPage> {
                                   for (final d in Difficulty.values)
                                     _card(['🙂', '😐', '😠'][d.index], diffNames[d.index], '',
                                         diff == d, () => setState(() => diff = d), w: 105),
+                                ])),
+                          ),
+                          SizedBox(
+                            width: 470,
+                            child: _section(
+                                'Oyun hızı',
+                                Wrap(children: [
+                                  for (var i = 0; i < speedInfo.length; i++)
+                                    _card(speedInfo[i][1] as String, speedInfo[i][0] as String,
+                                        '${speedInfo[i][2]}x', speedIx == i,
+                                        () => setState(() => speedIx = i), w: 105),
                                 ])),
                           ),
                         ],
