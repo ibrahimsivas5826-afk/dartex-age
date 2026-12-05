@@ -343,35 +343,41 @@ class WorldPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     final shallow = Paint()
       ..color = const Color(0xFF4F9AB8)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     final deep = Paint()
       ..color = const Color(0xFF2E6F97)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9);
     bool w(int x, int y) => x >= 0 && y >= 0 && x < n && y < n && g.water[y * n + x] == 1;
-    for (var pass = 0; pass < 3; pass++) {
-      for (var y = 0; y < n; y++) {
-        for (var x = 0; x < n; x++) {
-          if (!w(x, y)) continue;
-          final o = Offset(x * wallSeg + 12, y * wallSeg + 12);
-          if (pass == 0) {
-            c.drawCircle(o, 20, sand);
-          } else if (pass == 1) {
-            c.drawRect(Rect.fromCenter(center: o, width: 25, height: 25), shallow);
-          } else {
-            var inner = true;
-            for (var dy = -1; dy <= 1 && inner; dy++) {
-              for (var dx = -1; dx <= 1; dx++) {
-                if (!w(x + dx, y + dy)) {
-                  inner = false;
-                  break;
-                }
-              }
+    final all = Path(), inner = Path();
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (!w(x, y)) continue;
+        final r = Rect.fromLTWH(x * wallSeg - 1, y * wallSeg - 1, wallSeg + 2, wallSeg + 2);
+        all.addRect(r);
+        var inr = true;
+        for (var dy = -1; dy <= 1 && inr; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            if (!w(x + dx, y + dy)) {
+              inr = false;
+              break;
             }
-            if (inner) c.drawRect(Rect.fromCenter(center: o, width: 26, height: 26), deep);
           }
         }
+        if (inr) inner.addRect(r);
       }
     }
+    all.fillType = PathFillType.nonZero;
+    inner.fillType = PathFillType.nonZero;
+    c.drawPath(
+        all,
+        Paint()
+          ..color = const Color(0xFFD9C38F)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 18
+          ..strokeJoin = StrokeJoin.round
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    c.drawPath(all, shallow);
+    c.drawPath(inner, deep);
     final pic = rec.endRecording();
     final img = pic.toImageSync((worldW * sc).round(), (worldH * sc).round());
     pic.dispose();
