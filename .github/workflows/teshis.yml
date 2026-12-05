@@ -1,7 +1,8 @@
 name: APK teshis
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [teshis]
 
 jobs:
   teshis:
