@@ -857,7 +857,7 @@ class _GamePageState extends State<GamePage>
           borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Container(
-            width: 98,
+            width: sub.length > 13 ? 128 : 98,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -875,10 +875,12 @@ class _GamePageState extends State<GamePage>
                 const SizedBox(height: 2),
                 Text(
                   sub,
-                  maxLines: 1,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
+                    height: 1.15,
                     color: ok ? const Color(0xFFF2D49B) : Colors.white38,
                   ),
                 ),
@@ -1074,18 +1076,23 @@ class _GamePageState extends State<GamePage>
           final e = game.train(Team.player, b, UnitKind.villager);
           if (e != null) _toast(e);
         }));
-        acts.add(_act(b.alarm ? 'Alarmı Kapat' : 'Alarm',
-            b.alarm ? '${b.garrison.length} içeride' : 'Köylüler sığınır', true,
-            _toggleAlarm));
-        for (final k in Tech.values) {
-          final ti = techInfo[k]!;
-          if (ti.at != BuildKind.hearth) continue;
-          acts.add(_techAct(b, k));
-        }
         if (f.age < 3) {
           final n = f.age + 1;
           acts.add(_act('Çağ Atla', _costStr(food: ageFood[n], wood: ageWood[n], stone: ageStone[n], gold: ageGold[n]),
               f.food >= ageFood[n] && f.wood >= ageWood[n] && f.stone >= ageStone[n] && f.gold >= ageGold[n], () {
+            final miss = <String>[];
+            void chk(String name, int need, double have) {
+              if (have < need) miss.add('$name ${need - have.floor()}');
+            }
+
+            chk('yiyecek', ageFood[n], f.food);
+            chk('odun', ageWood[n], f.wood);
+            chk('taş', ageStone[n], f.stone);
+            chk('altın', ageGold[n], f.gold);
+            if (miss.isNotEmpty) {
+              _toast('${ageNames[n]} için eksik: ${miss.join(', ')}');
+              return;
+            }
             final e = game.ageUp(Team.player, b);
             if (e != null) {
               _toast(e);
@@ -1093,6 +1100,14 @@ class _GamePageState extends State<GamePage>
               _toast('${ageNames[n]} için araştırma başladı');
             }
           }));
+        }
+        acts.add(_act(b.alarm ? 'Alarmı Kapat' : 'Alarm',
+            b.alarm ? '${b.garrison.length} içeride' : 'Köylüler sığınır', true,
+            _toggleAlarm));
+        for (final k in Tech.values) {
+          final ti = techInfo[k]!;
+          if (ti.at != BuildKind.hearth) continue;
+          acts.add(_techAct(b, k));
         }
       } else if (b.built && b.kind == BuildKind.tent) {
         for (final k in [
