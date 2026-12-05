@@ -35,10 +35,12 @@ enum BuildKind {
   market,
   palisade,
   wall,
-  castle
+  castle,
+  gate
 }
 
-bool isWall(BuildKind k) => k == BuildKind.palisade || k == BuildKind.wall;
+bool isWall(BuildKind k) =>
+    k == BuildKind.palisade || k == BuildKind.wall || k == BuildKind.gate;
 const double wallSeg = 24;
 
 enum Tech { axe, basket, pick, armor, bronzeTip, loom, wheelbarrow }
@@ -177,6 +179,7 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.palisade: BuildStats('Çit Duvar', 24, 220, 3, 3, 0, 1, 0),
   BuildKind.wall: BuildStats('Taş Duvar', 24, 900, 6, 0, 6, 2, 0),
   BuildKind.castle: BuildStats('Kale', 84, 3000, 70, 150, 450, 3, 10),
+  BuildKind.gate: BuildStats('Kapı', 24, 1000, 6, 0, 0, 1, 0),
 };
 
 class Entity {
@@ -355,6 +358,7 @@ class Game {
   int _botWave = 6;
   int _botPal = 0;
   int _botStone = 0;
+  int _botGates = 0;
   final Difficulty diff;
   final BotCfg cfg;
   final List<FloatText> floats = [];
@@ -1299,6 +1303,30 @@ class Game {
     return null;
   }
 
+  /// Bir duvar parçasını kapıya çevirir. amount: 1 = taş kapı, 0 = ahşap.
+  String? makeGate(Team t, Building w) {
+    if (!w.built || w.team != t || w.kind == BuildKind.gate || !isWall(w.kind)) {
+      return 'Önce duvar parçası seç';
+    }
+    final f = fac[t]!;
+    final stone = w.kind == BuildKind.wall;
+    if (stone && f.stone < 20) return 'Yeterli taş yok (20 gerekli)';
+    if (!stone && f.wood < 20) return 'Yeterli odun yok (20 gerekli)';
+    if (stone) {
+      f.stone -= 20;
+    } else {
+      f.wood -= 20;
+    }
+    final frac = w.hp / w.maxHp;
+    ents.remove(w.id);
+    final g = addBuilding(t, BuildKind.gate, w.x, w.y, built: true);
+    g.amount = stone ? 1 : 0;
+    g.maxHp = stone ? 1100 : 300;
+    g.hp = g.maxHp * frac;
+    if (t == Team.player) sound('hammer', g.x, g.y);
+    return null;
+  }
+
   String? place(Team t, BuildKind k, double x, double y, List<Unit> builders) {
     final err = canPlace(t, k, x, y);
     if (err != null) return err;
@@ -2238,6 +2266,25 @@ class Game {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
+    } else if (_botPal >= 12 && _botGates < 4 && f.wood >= 40) {
+      final a = (_botGates * 3 + 1.5) / 12 * 2 * pi;
+      final gx = hearth.x + cos(a) * 270, gy = hearth.y + sin(a) * 270;
+      Building? best;
+      var bd = 40.0;
+      for (final e in ents.values) {
+        if (e is Building &&
+            e.team == Team.enemy &&
+            e.built &&
+            e.kind == BuildKind.palisade) {
+          final d = _d(e.x, e.y, gx, gy);
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        }
+      }
+      if (best != null) makeGate(Team.enemy, best);
+      _botGates++;
     } else if (diff != Difficulty.kolay &&
         f.age >= 2 &&
         _botPal >= 12 &&

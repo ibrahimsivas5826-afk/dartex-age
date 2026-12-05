@@ -157,6 +157,7 @@ class _MenuPageState extends State<MenuPage> {
             '• Pazar\'da yiyecek, odun ve taşı altınla al ya da altın karşılığı sat. Fiyatlar alıp sattıkça değişir.\n'
             '• Güç dengesi: Mızraklı atlılara, Atlı okçulara, Okçu mızraklılara karşı üstündür.\n'
             '• Duvar: köylü seç, "Çit Duvar" ya da "Taş Duvar"a bas. İşareti başlangıca getirip "Başlangıç", sonra bitişe getirip "İnşa Et". Düşman duvardan geçemez, yıkmak zorunda kalır. Senin birimlerin kendi duvarından geçebilir.\n'
+            '• Kapı: bir duvar parçasına dokun, "Kapı Yap"a bas. Senin birimlerin yaklaşınca kanatlar açılır, düşman geçemez.\n'
             '• Kale (Bakır Çağı): çok sağlam, uzağa 5 ok birden atar, Muhafız yetiştirir.\n'
             '• Sağ üstteki hoparlöre dokunarak sesi açıp kapatabilirsin.',
             style: TextStyle(fontSize: 15, height: 1.4),
@@ -1125,6 +1126,18 @@ class _GamePageState extends State<GamePage>
             if (e != null) _toast(e);
           }));
         }
+      } else if (b.built && isWall(b.kind) && b.kind != BuildKind.gate) {
+        final stone = b.kind == BuildKind.wall;
+        acts.add(_act('Kapı Yap', stone ? '20🪨' : '20🪵',
+            stone ? f.stone >= 20 : f.wood >= 20, () {
+          final e = game.makeGate(Team.player, b);
+          if (e != null) {
+            _toast(e);
+          } else {
+            sel.clear();
+            _toast('Kapı yapıldı: senin birimlerin geçer, düşman geçemez');
+          }
+        }));
       } else if (b.built && b.kind == BuildKind.castle) {
         final st = unitStats[UnitKind.guard]!;
         acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
@@ -1168,6 +1181,10 @@ class _GamePageState extends State<GamePage>
             '(${j.left.ceil()} sn)  Kuyruk: ${b.queue.length}';
       } else if (b.built && b.kind == BuildKind.market) {
         info = 'Kaynak al-sat. Fiyatlar her işlemde değişir';
+      } else if (b.built && b.kind == BuildKind.gate) {
+        info = 'Senin birimlerin geçer, düşman geçemez';
+      } else if (b.built && isWall(b.kind)) {
+        info = 'Bu parçayı kapıya çevirebilirsin';
       } else if (b.built && b.kind == BuildKind.hearth && b.alarm) {
         info = 'Alarm: ${b.garrison.length} köylü içeride, ${1 + b.garrison.length ~/ 2} ok atılıyor';
       } else if (b.built &&

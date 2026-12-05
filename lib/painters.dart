@@ -1084,6 +1084,44 @@ class WorldPainter extends CustomPainter {
         }
         c.drawRect(Rect.fromLTWH(x - 12, y + 9, 24, 2), _p(col));
         break;
+      case BuildKind.gate:
+        final stoneGate = amount >= 1;
+        var open = 0.0;
+        for (final e in g.ents.values) {
+          if (e is Unit && e.team == team && !e.dead) {
+            final dd = (e.x - x).abs() + (e.y - y).abs();
+            if (dd < 60) {
+              open = 1;
+              break;
+            }
+          }
+        }
+        _shadow(c, x + 4, y + 12, 32, 9);
+        for (final px in [-12.0, 12.0]) {
+          if (stoneGate) {
+            _stoneWall(c, Rect.fromLTWH(x + px - 5, y - 26, 10, 38));
+            c.drawRect(Rect.fromLTWH(x + px - 6, y - 31, 12, 6), _p(const Color(0xFFBDB5A3)));
+            c.drawRect(Rect.fromLTWH(x + px - 6, y - 31, 12, 6), _stroke(const Color(0xFF6E685B), 1));
+          } else {
+            c.drawRect(Rect.fromLTWH(x + px - 4, y - 30, 8, 42), _p(const Color(0xFF7A5634)));
+            c.drawRect(Rect.fromLTWH(x + px - 4, y - 30, 8, 42), _stroke(const Color(0xFF4E3620), 1.2));
+          }
+        }
+        c.drawRect(Rect.fromLTWH(x - 14, y - 24, 28, 5),
+            _p(stoneGate ? const Color(0xFFA8A090) : const Color(0xFF6D4C2F)));
+        c.drawRect(Rect.fromLTWH(x - 7, y - 19, 14, 31), _p(const Color(0xFF2B1D10)));
+        final dw = 7 * (1 - open * 0.8);
+        final door = stoneGate ? const Color(0xFF7A5634) : const Color(0xFF9C7448);
+        c.drawRect(Rect.fromLTWH(x - 7, y - 19, dw, 31), _p(door));
+        c.drawRect(Rect.fromLTWH(x + 7 - dw, y - 19, dw, 31), _p(door));
+        if (open < 0.5) {
+          c.drawLine(Offset(x, y - 19), Offset(x, y + 12), _stroke(const Color(0xFF3B2A1A), 1));
+          c.drawLine(Offset(x - 7, y - 8), Offset(x + 7, y - 8), _stroke(const Color(0xFF5E5E5E), 1.6));
+          c.drawLine(Offset(x - 7, y + 4), Offset(x + 7, y + 4), _stroke(const Color(0xFF5E5E5E), 1.6));
+        }
+        _flag(c, x + 12, y - 31, col, 10);
+        c.drawRect(Rect.fromLTWH(x - 14, y + 10, 28, 2), _p(col));
+        break;
       case BuildKind.castle:
         _shadow(c, x + 8, y + 36, 110, 30);
         _stoneWall(c, Rect.fromLTWH(x - 38, y - 22, 76, 56));
