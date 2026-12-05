@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilk_nesil/game.dart';
 import 'package:ilk_nesil/painters.dart';
+import 'package:ilk_nesil/setup.dart';
 
 // Bu test oyunu çizer ve ekran görüntülerini günlüğe yazar (geliştirme için).
 
@@ -160,6 +161,58 @@ void main() {
       }
       log('cit duvar yapimi: $before parcanin ${before - unbuilt()} tanesi '
           '${t.toStringAsFixed(0)} sn icinde bitti, mesaj: "${g2.message}"');
+
+      // ---------------- açılış animasyonu kareleri
+      for (final ti in [0.25, 0.6, 0.95]) {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec);
+        IntroPainter(ti).paint(c, const Size(900, 420));
+        final img = await rec.endRecording().toImage(900, 420);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+        final b64 = base64Encode(bd!.buffer.asUint8List());
+        // ignore: avoid_print
+        print('SHOT-BEGIN intro_${(ti * 100).round()}');
+        for (var i = 0; i < b64.length; i += 800) {
+          // ignore: avoid_print
+          print('SHOT:${b64.substring(i, min(i + 800, b64.length))}');
+        }
+        // ignore: avoid_print
+        print('SHOT-END intro_${(ti * 100).round()}');
+      }
+
+      // ---------------- harita türleri genel görünüm
+      for (final mt in MapType.values) {
+        final gm = Game(3, Difficulty.orta, mapType: mt, size: MapSize.medium, civ: Civ.river, rivalCiv: Civ.smith);
+        revealAll(gm);
+        gm.update(0.05);
+        await shot('harita_${mt.name}', gm, worldW / 2, worldH / 2, 500 / worldH);
+        log('harita ${mt.name}: agac ${gm.ents.values.where((e) => e is ResNode && e.type == ResType.wood).length}, '
+            'su hucresi ${gm.water.where((v) => v == 1).length}, geyik ${gm.ents.values.where((e) => e is Unit && e.kind == UnitKind.deer).length}');
+        if (mt == MapType.river) {
+          // nehri geçitten geçme
+          final hp = hearthOf(gm, Team.player), he = hearthOf(gm, Team.enemy);
+          final sc = gm.addUnit(Team.player, UnitKind.scout, hp.x + 100, hp.y - 100);
+          gm.orderMove(sc, he.x - 150, he.y + 150);
+          var tt = 0.0;
+          var wet = false;
+          while (tt < 90 && sc.state == UState.move) {
+            gm.update(0.05);
+            tt += 0.05;
+            if (gm.isWater(sc.x, sc.y)) wet = true;
+          }
+          log('nehir gecidi: ${sc.state == UState.idle ? "BASARILI" : "BASARISIZ"} (${tt.toStringAsFixed(1)} sn), suya girdi: $wet');
+        }
+      }
+      for (final sz in MapSize.values) {
+        final gs = Game(9, Difficulty.orta, size: sz);
+        log('boyut ${sz.name}: dunya ${worldW.round()}, ev ${hearthOf(gs, Team.player).x.round()},${hearthOf(gs, Team.player).y.round()} '
+            'rakip ${hearthOf(gs, Team.enemy).x.round()},${hearthOf(gs, Team.enemy).y.round()}, agac ${gs.ents.values.where((e) => e is ResNode && e.type == ResType.wood).length}');
+      }
+      // medeniyet bonusu kontrolü
+      final gc = Game(4, Difficulty.orta, civ: Civ.steppe, rivalCiv: Civ.mountain);
+      final scout = gc.ents.values.whereType<Unit>().firstWhere((u) => u.team == Team.player && u.kind == UnitKind.scout);
+      final escout = gc.ents.values.whereType<Unit>().firstWhere((u) => u.team == Team.enemy && u.kind == UnitKind.scout);
+      log('bozkir kesif cani ${scout.maxHp.round()} (rakip ${escout.maxHp.round()}), dag ocak cani ${hearthOf(gc, Team.enemy).maxHp.round()} (oyuncu ${hearthOf(gc, Team.player).maxHp.round()})');
 
       // ---------------- sahne 0: oyun başlangıcı
       final g0 = Game(5, Difficulty.orta);

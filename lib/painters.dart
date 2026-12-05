@@ -31,6 +31,7 @@ class WorldPainter extends CustomPainter {
       this.ghostKind, this.ghostOk, this.box, this.fogImg, this.wallStart);
 
   static ui.Image? _groundImg;
+  static double _groundW = 0;
   static const double _gScale = 0.25;
 
   static ui.Image _bakeGround() {
@@ -38,7 +39,7 @@ class WorldPainter extends CustomPainter {
     final c = Canvas(rec);
     c.scale(_gScale);
     final r = Random(11);
-    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
+    c.drawRect(Rect.fromLTWH(0, 0, worldW, worldH),
         Paint()..color = const Color(0xFF6A8E48));
     const tones = [
       Color(0x30FFF3B0),
@@ -73,7 +74,7 @@ class WorldPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 26
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-    for (final h in const [
+    for (final h in [
       Offset(homeX, homeY),
       Offset(worldW - homeX, worldH - homeY),
     ]) {
@@ -98,12 +99,12 @@ class WorldPainter extends CustomPainter {
     }
     final edge = Paint()
       ..shader = ui.Gradient.radial(
-        const Offset(worldW / 2, worldH / 2),
+        Offset(worldW / 2, worldH / 2),
         worldW * 0.75,
         const [Color(0x00000000), Color(0x00000000), Color(0x55000000)],
         const [0, 0.75, 1],
       );
-    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH), edge);
+    c.drawRect(Rect.fromLTWH(0, 0, worldW, worldH), edge);
     final pic = rec.endRecording();
     final img = pic.toImageSync(
         (worldW * _gScale).round(), (worldH * _gScale).round());
@@ -112,7 +113,7 @@ class WorldPainter extends CustomPainter {
   }
 
   static final Map<String, TextPainter> _tp = {};
-  static final List<_Deco> _decos = _makeDecos();
+  static List<_Deco> _decos = const [];
   static final Map<int, List<Offset>> _rockShapes = {};
 
   static List<_Deco> _makeDecos() {
@@ -401,7 +402,7 @@ class WorldPainter extends CustomPainter {
     final wi = _waterImg;
     if (wi == null) return;
     c.drawImageRect(wi, Rect.fromLTWH(0, 0, wi.width.toDouble(), wi.height.toDouble()),
-        const Rect.fromLTWH(0, 0, worldW, worldH), Paint()..filterQuality = FilterQuality.medium);
+        Rect.fromLTWH(0, 0, worldW, worldH), Paint()..filterQuality = FilterQuality.medium);
     // dalgacıklar
     const n = Game.gridN;
     final c0 = (view.left / wallSeg).floor().clamp(0, n - 1);
@@ -463,12 +464,17 @@ class WorldPainter extends CustomPainter {
   }
 
   void _ground(Canvas c, Rect view) {
-    _groundImg ??= _bakeGround();
+    if (_groundImg == null || _groundW != worldW) {
+      _groundImg?.dispose();
+      _groundImg = _bakeGround();
+      _groundW = worldW;
+      _decos = _makeDecos();
+    }
     final gi = _groundImg!;
     c.drawImageRect(
         gi,
         Rect.fromLTWH(0, 0, gi.width.toDouble(), gi.height.toDouble()),
-        const Rect.fromLTWH(0, 0, worldW, worldH),
+        Rect.fromLTWH(0, 0, worldW, worldH),
         Paint()..filterQuality = FilterQuality.low);
     for (final d in _decos) {
       if (!view.inflate(150).contains(Offset(d.x, d.y))) continue;
@@ -494,7 +500,7 @@ class WorldPainter extends CustomPainter {
           c.drawCircle(Offset(d.x, d.y), 1.6, _p(const Color(0x667A7A6A)));
       }
     }
-    c.drawRect(const Rect.fromLTWH(0, 0, worldW, worldH),
+    c.drawRect(Rect.fromLTWH(0, 0, worldW, worldH),
         _stroke(const Color(0xFF3B2A14), 8));
   }
 

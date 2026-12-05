@@ -85,6 +85,43 @@ const Map<Tech, TechInfo> techInfo = {
 
 enum Difficulty { kolay, orta, zor }
 
+enum Civ { steppe, forest, mountain, river, smith }
+
+class CivInfo {
+  final String name, emoji, bonus;
+  const CivInfo(this.name, this.emoji, this.bonus);
+}
+
+const Map<Civ, CivInfo> civInfo = {
+  Civ.steppe: CivInfo('Bozkır Atlıları', '🐎',
+      'Atlı ve Keşif Atlısı canı +%25, hızı +%10'),
+  Civ.forest: CivInfo('Orman Okçuları', '🏹',
+      'Odun toplama +%20, okçu menzili uzun'),
+  Civ.mountain: CivInfo('Dağ Ustaları', '⛰️',
+      'Taş ve altın toplama +%20, binalar +%25 sağlam'),
+  Civ.river: CivInfo('Nehir Balıkçıları', '🐟',
+      'Yiyecek +%15, balık +%35, köylüler +%10 hızlı'),
+  Civ.smith: CivInfo('Demir Ocağı', '⚒️',
+      'Askerler +1 saldırı ve +%10 can'),
+};
+
+enum MapType { lakes, river, forest, plains }
+
+const Map<MapType, List<String>> mapTypeInfo = {
+  MapType.lakes: ['Göller', '🏞️', 'İki yanda simetrik göller, balık bol'],
+  MapType.river: ['Nehir', '🌊', 'Haritayı ortadan bölen nehir, 3 sığ geçit'],
+  MapType.forest: ['Orman', '🌲', 'Sık orman, dar açıklıklar, bol odun'],
+  MapType.plains: ['Açık Ova', '🌾', 'Az ağaç, bol av ve meyve, hızlı savaş'],
+};
+
+enum MapSize { small, medium, large }
+
+const Map<MapSize, List<Object>> mapSizeInfo = {
+  MapSize.small: ['Küçük', 2000.0],
+  MapSize.medium: ['Orta', 2600.0],
+  MapSize.large: ['Büyük', 3400.0],
+};
+
 const List<String> diffNames = ['Kolay', 'Orta', 'Zor'];
 
 class BotCfg {
@@ -124,7 +161,7 @@ class FloatText {
 }
 
 const double fogCell = 50;
-const int fogN = 52;
+const int fogN = 72; // 72 * 50 >= en büyük harita
 
 enum UState {
   idle,
@@ -137,12 +174,13 @@ enum UState {
   garrison
 }
 
-const double worldW = 2600;
-const double worldH = 2600;
+/// Dünya boyutu harita büyüklüğüne göre değişir.
+double worldW = 2600;
+double worldH = 2600;
 const double cargoCap = 12;
 const double templeRange = 170;
 const double homeX = 450;
-const double homeY = 2150;
+double get homeY => worldH - 450;
 
 const List<String> ageNames = [
   '',
@@ -303,6 +341,7 @@ class Faction {
   int pop = 0;
   int popCap = 0;
   double gatherMul = 1;
+  Civ civ = Civ.steppe;
   double trainMul = 1;
   final Set<Tech> techs = {};
   double gathered = 0;
@@ -324,6 +363,7 @@ class Faction {
         'ki': kills,
         'ra': razed,
         'pr': price,
+        'cv': civ.index,
       };
 
   static Faction fromJson(Map<String, dynamic> j) {
@@ -339,6 +379,8 @@ class Faction {
     f.trained = j['tr'] as int;
     f.kills = j['ki'] as int;
     f.razed = j['ra'] as int;
+    final cv = j['cv'];
+    if (cv is int) f.civ = Civ.values[cv];
     final pr = j['pr'];
     if (pr is List) {
       for (var i = 0; i < 3 && i < pr.length; i++) {
@@ -398,6 +440,7 @@ class Game {
   int _botStone = 0;
   int _botGates = 0;
   final Difficulty diff;
+  final MapType mapType;
   final BotCfg cfg;
   final List<FloatText> floats = [];
   final List<Decal> decals = [];
@@ -423,17 +466,65 @@ class Game {
   final List<bool> visible = List<bool>.filled(fogN * fogN, false);
   double _fogTimer = 0;
 
-  Game(int seed, this.diff)
+  Game(int seed, this.diff,
+      {Civ civ = Civ.steppe,
+      Civ rivalCiv = Civ.forest,
+      this.mapType = MapType.lakes,
+      MapSize size = MapSize.medium})
       : rng = Random(seed),
         cfg = botCfgs[diff]! {
+    worldW = mapSizeInfo[size]![1] as double;
+    worldH = worldW;
+    _civs = [civ, rivalCiv];
     _setup();
     _botWave = cfg.wave;
     _updateFog();
   }
 
-  Game._empty(int seed, this.diff)
+  Game._empty(int seed, this.diff, this.mapType)
       : rng = Random(seed),
         cfg = botCfgs[diff]!;
+
+  List<Civ> _civs = const [Civ.steppe, Civ.forest];
+
+  Civ civOf(Team t) => fac[t]?.civ ?? Civ.steppe;
+
+  void _applyCivHp(Unit u) {
+    final c = civOf(u.team);
+    var m = 1.0;
+    if (c == Civ.steppe &&
+        (u.kind == UnitKind.horseman || u.kind == UnitKind.scout)) {
+      m = 1.25;
+    }
+    if (c == Civ.smith && isSoldier(u.kind)) m = 1.1;
+    u.hp *= m;
+    u.maxHp *= m;
+  }
+
+  void _applyCivBuilding(Building b) {
+    if (civOf(b.team) == Civ.mountain && b.kind != BuildKind.farm) {
+      b.maxHp *= 1.25;
+      b.hp *= 1.25;
+    }
+  }
+
+  double civGather(Team t, ResType r, bool fish) {
+    final c = civOf(t);
+    if (c == Civ.forest && r == ResType.wood) return 1.2;
+    if (c == Civ.mountain && (r == ResType.stone || r == ResType.gold)) return 1.2;
+    if (c == Civ.river && r == ResType.food) return fish ? 1.35 : 1.15;
+    return 1;
+  }
+
+  double civSpeed(Unit u) {
+    final c = civOf(u.team);
+    if (c == Civ.steppe &&
+        (u.kind == UnitKind.horseman || u.kind == UnitKind.scout)) {
+      return 1.1;
+    }
+    if (c == Civ.river && u.kind == UnitKind.villager) return 1.1;
+    return 1;
+  }
 
   /// 0 = gündüz, 1 = gecenin en karanlık anı
   double get night {
@@ -563,6 +654,8 @@ class Game {
     return {
       'v': 1,
       'diff': diff.index,
+      'ws': worldW,
+      'mt': mapType.index,
       'time': time,
       'next': _nextId,
       'wave': _botWave,
@@ -576,8 +669,13 @@ class Game {
   }
 
   static Game fromJson(Map<String, dynamic> j) {
+    final ws = j['ws'];
+    worldW = ws is num ? ws.toDouble() : 2600;
+    worldH = worldW;
+    final mt = j['mt'];
     final g = Game._empty(DateTime.now().millisecondsSinceEpoch & 0xffff,
-        Difficulty.values[j['diff'] as int]);
+        Difficulty.values[j['diff'] as int],
+        mt is int ? MapType.values[mt] : MapType.lakes);
     g.time = _n(j['time']);
     g._nextId = j['next'] as int;
     g._botWave = j['wave'] as int;
@@ -585,8 +683,11 @@ class Game {
     g.fac[Team.enemy] = Faction.fromJson(j['ef'] as Map<String, dynamic>);
     final wa = j['wa'];
     if (wa is String) {
-      for (var i = 0; i < wa.length && i < g.water.length; i++) {
-        g.water[i] = wa.codeUnitAt(i) == 49 ? 1 : 0;
+      final on = sqrt(wa.length).round();
+      for (var i = 0; i < wa.length; i++) {
+        if (wa.codeUnitAt(i) != 49) continue;
+        final x = i % on, y = i ~/ on;
+        if (x < gridN && y < gridN) g.water[y * gridN + x] = 1;
       }
     }
     final wt = j['wt'];
@@ -596,8 +697,10 @@ class Game {
       }
     }
     final ex = j['ex'] as String;
-    for (var i = 0; i < ex.length && i < g.explored.length; i++) {
-      g.explored[i] = ex[i] == '1';
+    final eon = sqrt(ex.length).round();
+    for (var i = 0; i < ex.length; i++) {
+      final x = i % eon, y = i ~/ eon;
+      if (x < fogN && y < fogN) g.explored[y * fogN + x] = ex[i] == '1';
     }
     for (final raw in (j['e'] as List)) {
       final m = raw as Map<String, dynamic>;
@@ -744,8 +847,10 @@ class Game {
     fac[Team.enemy] = Faction(cfg.food.toDouble(), cfg.wood.toDouble(), 0);
     fac[Team.enemy]!.gatherMul = cfg.gatherMul;
     fac[Team.enemy]!.trainMul = cfg.trainMul;
-    const ex = worldW - homeX;
-    const ey = worldH - homeY;
+    fac[Team.player]!.civ = _civs[0];
+    fac[Team.enemy]!.civ = _civs[1];
+    final ex = worldW - homeX;
+    final ey = worldH - homeY;
     addBuilding(Team.player, BuildKind.hearth, homeX, homeY, built: true);
     addBuilding(Team.enemy, BuildKind.hearth, ex, ey, built: true);
     for (var i = 0; i < 3; i++) {
@@ -762,23 +867,30 @@ class Game {
           ex - 150 - (i % 2) * 22, ey + 120 - (i ~/ 2) * 22);
       es.scan = rng.nextDouble() * 4;
     }
-    _makeLakes();
+    if (mapType == MapType.lakes) _makeLakes();
+    if (mapType == MapType.river) _makeRiver();
     _baseClusters(false);
     _baseClusters(true);
     _spawnAnimals();
-    for (var i = 0; i < 22; i++) {
+    final area = worldW * worldH / (2600 * 2600);
+    int sc(double v) => max(2, (v * area).round());
+    final woodN = mapType == MapType.forest
+        ? sc(46)
+        : (mapType == MapType.plains ? sc(10) : sc(22));
+    for (var i = 0; i < woodN; i++) {
       final p = _randomFarPoint();
-      _cluster(ResType.wood, p.x, p.y, 8 + rng.nextInt(7), 100);
+      final big = mapType == MapType.forest;
+      _cluster(ResType.wood, p.x, p.y, (big ? 14 : 8) + rng.nextInt(7), big ? 150 : 100);
     }
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < sc(6); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.stone, p.x, p.y, 4 + rng.nextInt(3), 60);
     }
-    for (var i = 0; i < 7; i++) {
+    for (var i = 0; i < sc(mapType == MapType.plains ? 13 : 7); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.food, p.x, p.y, 5 + rng.nextInt(3), 70);
     }
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < sc(6); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.gold, p.x, p.y, 3 + rng.nextInt(3), 50);
     }
@@ -838,6 +950,35 @@ class Game {
         blob(worldW - l[0] - pt[0], worldH - l[1] - pt[1], pt[2]);
       }
     }
+    _placeFish(14);
+  }
+
+  void _makeRiver() {
+    // sol üstten sağ alta, iki köyü ayıran kıvrımlı nehir
+    final fords = [0.3, 0.5, 0.7];
+    const steps = 400;
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      if (fords.any((f) => (t - f).abs() < 0.025)) continue;
+      final bx = t * worldW, by = t * worldH;
+      final off = sin(t * pi * 3) * worldW * 0.05;
+      final cx = bx + off * 0.7071, cy = by - off * 0.7071;
+      final r = 46 + sin(t * 17) * 8;
+      final c0 = ((cx - r) / wallSeg).floor(), c1 = ((cx + r) / wallSeg).floor();
+      final r0 = ((cy - r) / wallSeg).floor(), r1 = ((cy + r) / wallSeg).floor();
+      for (var gy = r0; gy <= r1; gy++) {
+        for (var gx = c0; gx <= c1; gx++) {
+          if (gx < 0 || gy < 0 || gx >= gridN || gy >= gridN) continue;
+          if (gx * wallSeg >= worldW || gy * wallSeg >= worldH) continue;
+          final px = gx * wallSeg + wallSeg / 2, py = gy * wallSeg + wallSeg / 2;
+          if (_d(px, py, cx, cy) <= r) water[gy * gridN + gx] = 1;
+        }
+      }
+    }
+    _placeFish((16 * worldW / 2600).round());
+  }
+
+  void _placeFish(int count) {
     // balıklar: kıyı suyunda
     final shore = <int>[];
     for (var gy = 1; gy < gridN - 1; gy++) {
@@ -853,7 +994,7 @@ class Game {
     var placed = 0;
     final used = <int>[];
     for (final i in shore) {
-      if (placed >= 14) break;
+      if (placed >= count) break;
       final x = (i % gridN) * wallSeg + wallSeg / 2, y = (i ~/ gridN) * wallSeg + wallSeg / 2;
       if (used.any((u) => _d(x, y, (u % gridN) * wallSeg + 12, (u ~/ gridN) * wallSeg + 12) < 70)) continue;
       used.add(i);
@@ -865,12 +1006,12 @@ class Game {
   void _baseClusters(bool mirror) {
     double fx(double v) => mirror ? worldW - v : v;
     double fy(double v) => mirror ? worldH - v : v;
-    _cluster(ResType.food, fx(640), fy(2030), 7, 60);
-    _cluster(ResType.food, fx(250), fy(2350), 5, 50);
-    _cluster(ResType.wood, fx(280), fy(1950), 12, 90);
-    _cluster(ResType.wood, fx(560), fy(2400), 10, 80);
-    _cluster(ResType.stone, fx(700), fy(2300), 5, 50);
-    _cluster(ResType.gold, fx(760), fy(1860), 4, 40);
+    _cluster(ResType.food, fx(homeX + 190), fy(homeY - 120), 7, 60);
+    _cluster(ResType.food, fx(homeX - 200), fy(homeY + 200), 5, 50);
+    _cluster(ResType.wood, fx(homeX - 170), fy(homeY - 200), 12, 90);
+    _cluster(ResType.wood, fx(homeX + 110), fy(homeY + 250), 10, 80);
+    _cluster(ResType.stone, fx(homeX + 250), fy(homeY + 150), 5, 50);
+    _cluster(ResType.gold, fx(homeX + 310), fy(homeY - 290), 4, 40);
   }
 
   void _cluster(ResType t, double cx, double cy, int n, double spread) {
@@ -912,7 +1053,8 @@ class Game {
 
     herd(UnitKind.deer, homeX + 380, homeY - 260, 3);
     herd(UnitKind.deer, worldW - homeX - 380, worldH - homeY + 260, 3);
-    for (var i = 0; i < 8; i++) {
+    final herds = (8 * worldW * worldH / (2600 * 2600) * (mapType == MapType.plains ? 1.6 : 1)).round();
+    for (var i = 0; i < herds; i++) {
       final p = _randomFarPoint();
       herd(UnitKind.deer, p.x, p.y, 3 + rng.nextInt(2));
     }
@@ -952,6 +1094,7 @@ class Game {
     }
     u.homeX = x;
     u.homeY = y;
+    if (fac.isNotEmpty && team != Team.nature) _applyCivHp(u);
     ents[u.id] = u;
     return u;
   }
@@ -962,6 +1105,7 @@ class Game {
     final b = Building(_nextId++, team, kind, x, y, s.hp, s.size / 2, built);
     if (!built) b.hp = max(1.0, s.hp * 0.1);
     if (built) b.progress = 1;
+    if (fac.isNotEmpty) _applyCivBuilding(b);
     ents[b.id] = b;
     return b;
   }
@@ -1752,7 +1896,7 @@ class Game {
 
   // ------------------------------------------------------------ yol bulma
 
-  static const int gridN = 109; // 109 * 24 >= worldW
+  static const int gridN = 150; // 150 * 24 >= en büyük harita
   final Map<Team, Uint8List> _grid = {};
   double _gridT = 0;
   int _pathBudget = 0;
@@ -1856,7 +2000,7 @@ class Game {
     push(s0);
     var expanded = 0;
     var found = false;
-    while (heap.isNotEmpty && expanded < 14000) {
+    while (heap.isNotEmpty && expanded < 24000) {
       final cur = pop();
       if (closed[cur] == 1) continue;
       closed[cur] = 1;
@@ -2242,7 +2386,7 @@ class Game {
     final dx = tx - u.x, dy = ty - u.y;
     final d = sqrt(dx * dx + dy * dy);
     if (d <= stop) return true;
-    var s = unitStats[u.kind]!.speed * dt;
+    var s = unitStats[u.kind]!.speed * dt * civSpeed(u);
     if (u.kind == UnitKind.villager && hasTech(u.team, Tech.wheelbarrow)) {
       s *= 1.1;
     }
@@ -2463,9 +2607,11 @@ class Game {
       return;
     }
     final s = unitStats[u.kind]!;
+    final range = s.range +
+        (u.kind == UnitKind.archer && civOf(u.team) == Civ.forest ? 30 : 0);
     final d = _dist(u, t) - t.radius - u.radius;
-    if (d > s.range) {
-      _moveToward(u, t.x, t.y, dt, t.radius + u.radius + max(4.0, s.range - 6));
+    if (d > range) {
+      _moveToward(u, t.x, t.y, dt, t.radius + u.radius + max(4.0, range - 6));
       return;
     }
     u.working = true;
@@ -2483,6 +2629,7 @@ class Game {
           hasTech(u.team, Tech.ironSword)) {
         dmg += 3;
       }
+      if (isSoldier(u.kind) && civOf(u.team) == Civ.smith) dmg += 1;
       if (t is Unit) {
         if (u.kind == UnitKind.spearman &&
             (t.kind == UnitKind.horseman || t.kind == UnitKind.scout)) {
@@ -2567,7 +2714,8 @@ class Game {
             ? 1.0
             : (t == ResType.gold ? 0.9 : (t == ResType.food ? 1.2 : 1.3))) *
         fac[u.team]!.gatherMul *
-        _techGather(u.team, t);
+        _techGather(u.team, t) *
+        civGather(u.team, t, r is ResNode && isWater(r.x, r.y));
     final amt = min(_amountOf(r), rate * dt);
     _take(r, amt);
     u.cargo += amt;

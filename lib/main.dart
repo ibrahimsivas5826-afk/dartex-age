@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'game.dart';
 import 'painters.dart';
+import 'setup.dart';
 import 'sound.dart';
 
 const int buildNo = int.fromEnvironment('BUILD', defaultValue: 0);
@@ -66,7 +67,7 @@ class IlkNesilApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFF8D6E3F),
       ),
-      home: const MenuPage(),
+      home: const IntroPage(),
     );
   }
 }
@@ -118,9 +119,12 @@ class _MenuPageState extends State<MenuPage> {
     _checkSave();
   }
 
-  Future<void> _newGame(Difficulty d) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => GamePage(diff: d)));
+  Future<void> _newGame() async {
+    final g = await Navigator.of(context)
+        .push<Game>(MaterialPageRoute<Game>(builder: (_) => const SetupPage()));
+    if (g == null || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => GamePage(diff: g.diff, loaded: g)));
     _checkSave();
   }
 
@@ -206,34 +210,14 @@ class _MenuPageState extends State<MenuPage> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const Text('Zorluk seç ve başla:',
-                      style: TextStyle(fontSize: 14, color: Color(0xFFD8C9A8))),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final d in Difficulty.values)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: d == Difficulty.kolay
-                                  ? const Color(0xFF4E8A3A)
-                                  : (d == Difficulty.orta
-                                      ? const Color(0xFFB8862B)
-                                      : const Color(0xFFB0413E)),
-                            ),
-                            onPressed: () => _newGame(d),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              child: Text(diffNames[d.index],
-                                  style: const TextStyle(
-                                      fontSize: 17, color: Colors.white)),
-                            ),
-                          ),
-                        ),
-                    ],
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFB8862B),
+                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)),
+                    onPressed: _newGame,
+                    icon: const Icon(Icons.flag, color: Colors.white),
+                    label: const Text('Yeni Oyun Kur',
+                        style: TextStyle(fontSize: 19, color: Colors.white, fontWeight: FontWeight.bold)),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -726,7 +710,16 @@ class _GamePageState extends State<GamePage>
   void _restart() {
     _restartSound();
     setState(() {
-      game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, widget.diff);
+      final old = game;
+      var sz = MapSize.medium;
+      for (final e in mapSizeInfo.entries) {
+        if (e.value[1] == worldW) sz = e.key;
+      }
+      game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, old.diff,
+          civ: old.civOf(Team.player),
+          rivalCiv: old.civOf(Team.enemy),
+          mapType: old.mapType,
+          size: sz);
       sel.clear();
       placing = null;
       paused = false;
