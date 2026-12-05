@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 enum Team { player, enemy, nature }
 
@@ -215,6 +216,9 @@ class Unit extends Entity {
   double blockT = 0;
   bool hasWp = false;
   double wpX = 0, wpY = 0;
+  List<Offset2> path = const [];
+  int pathI = 0;
+  double pathCd = 0;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -969,6 +973,7 @@ class Game {
 
   void orderMove(Unit u, double x, double y) {
     u.hasWp = false;
+    u.path = const [];
     u.state = UState.move;
     u.destX = x;
     u.destY = y;
@@ -982,6 +987,7 @@ class Game {
 
   void orderAttackMove(Unit u, double x, double y) {
     u.hasWp = false;
+    u.path = const [];
     if (u.kind == UnitKind.priest) {
       orderMove(u, x + (rng.nextDouble() - 0.5) * 60, y + 80);
       return;
@@ -995,6 +1001,7 @@ class Game {
 
   void orderAttack(Unit u, Entity t) {
     u.hasWp = false;
+    u.path = const [];
     if (u.kind == UnitKind.priest) return;
     u.state = UState.attack;
     u.targetId = t.id;
@@ -1003,6 +1010,7 @@ class Game {
 
   void orderGather(Unit u, Entity r) {
     u.hasWp = false;
+    u.path = const [];
     final t = resTypeOf(r);
     if (t == null) return;
     if (u.cargoType != t) u.cargo = 0;
@@ -1014,6 +1022,7 @@ class Game {
 
   void orderBuild(Unit u, Building b) {
     u.hasWp = false;
+    u.path = const [];
     u.targetId = b.id;
     u.hasDest = false;
     u.state = UState.build;
@@ -1076,6 +1085,7 @@ class Game {
 
   void orderGarrison(Unit u, Building b) {
     u.hasWp = false;
+    u.path = const [];
     u.state = UState.garrison;
     u.targetId = b.id;
     u.hasDest = false;
@@ -1567,29 +1577,210 @@ class Game {
     return Offset2(t.x, t.y);
   }
 
+  // ------------------------------------------------------------ yol bulma
+
+  static const int gridN = 109; // 109 * 24 >= worldW
+  final Map<Team, Uint8List> _grid = {};
+  double _gridT = 0;
+  int _pathBudget = 0;
+
+  bool _blocksFor(Building w, Team t) {
+    if (w.dead) return false;
+    if (w.kind == BuildKind.castle) {
+      return w.team != t && (w.built || w.progress >= 0.3);
+    }
+    if (!isWall(w.kind)) return false;
+    final own = w.team == t;
+    if (w.kind == BuildKind.gate) return !own && (w.built || w.progress >= 0.3);
+    if (own) return w.built;
+    return w.built || w.progress >= 0.3;
+  }
+
+  void _rebuildGrids() {
+    for (final t in [Team.player, Team.enemy, Team.nature]) {
+      final g = Uint8List(gridN * gridN);
+      for (final e in ents.values) {
+        if (e is! Building || !_blocksFor(e, t)) continue;
+        if (e.kind == BuildKind.castle) {
+          final c0 = ((e.x - e.radius) / wallSeg).floor();
+          final c1 = ((e.x + e.radius) / wallSeg).floor();
+          final r0 = ((e.y - e.radius) / wallSeg).floor();
+          final r1 = ((e.y + e.radius) / wallSeg).floor();
+          for (var cy = r0; cy <= r1; cy++) {
+            for (var cx = c0; cx <= c1; cx++) {
+              if (cx >= 0 && cy >= 0 && cx < gridN && cy < gridN) g[cy * gridN + cx] = 1;
+            }
+          }
+        } else {
+          final cx = (e.x / wallSeg).floor(), cy = (e.y / wallSeg).floor();
+          if (cx >= 0 && cy >= 0 && cx < gridN && cy < gridN) g[cy * gridN + cx] = 1;
+        }
+      }
+      _grid[t] = g;
+    }
+  }
+
+  /// Izgarada A* ile yol bulur. Bulamazsa null.
+  List<Offset2>? findPath(Team t, double sx, double sy, double gx, double gy) {
+    final g = _grid[t];
+    if (g == null) return null;
+    int cl(double v) => (v / wallSeg).floor().clamp(0, gridN - 1);
+    final s0 = cl(sy) * gridN + cl(sx);
+    final goal = cl(gy) * gridN + cl(gx);
+    if (s0 == goal) return [Offset2(gx, gy)];
+    final total = gridN * gridN;
+    final gScore = Float64List(total)..fillRange(0, total, double.infinity);
+    final came = Int32List(total)..fillRange(0, total, -1);
+    final closed = Uint8List(total);
+    final heap = <int>[];
+    final fScore = Float64List(total);
+    final gxC = goal % gridN, gyC = goal ~/ gridN;
+    double h(int n) {
+      final dx = (n % gridN - gxC).abs(), dy = (n ~/ gridN - gyC).abs();
+      return (dx + dy) + (1.4142 - 2) * min(dx, dy);
+    }
+
+    void push(int n) {
+      heap.add(n);
+      var i = heap.length - 1;
+      while (i > 0) {
+        final p = (i - 1) >> 1;
+        if (fScore[heap[p]] <= fScore[heap[i]]) break;
+        final tmp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = tmp;
+        i = p;
+      }
+    }
+
+    int pop() {
+      final top = heap.first;
+      final last = heap.removeLast();
+      if (heap.isNotEmpty) {
+        heap[0] = last;
+        var i = 0;
+        while (true) {
+          final l = i * 2 + 1, r = l + 1;
+          var m = i;
+          if (l < heap.length && fScore[heap[l]] < fScore[heap[m]]) m = l;
+          if (r < heap.length && fScore[heap[r]] < fScore[heap[m]]) m = r;
+          if (m == i) break;
+          final tmp = heap[m];
+          heap[m] = heap[i];
+          heap[i] = tmp;
+          i = m;
+        }
+      }
+      return top;
+    }
+
+    bool free(int n) => n == goal || n == s0 || g[n] == 0;
+    gScore[s0] = 0;
+    fScore[s0] = h(s0);
+    push(s0);
+    var expanded = 0;
+    var found = false;
+    while (heap.isNotEmpty && expanded < 14000) {
+      final cur = pop();
+      if (closed[cur] == 1) continue;
+      closed[cur] = 1;
+      expanded++;
+      if (cur == goal) {
+        found = true;
+        break;
+      }
+      final cx = cur % gridN, cy = cur ~/ gridN;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          final nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= gridN || ny >= gridN) continue;
+          final n = ny * gridN + nx;
+          if (closed[n] == 1 || !free(n)) continue;
+          if (dx != 0 && dy != 0) {
+            // köşeden kesme yok
+            if (!free(cy * gridN + nx) || !free(ny * gridN + cx)) continue;
+          }
+          final cost = gScore[cur] + (dx != 0 && dy != 0 ? 1.4142 : 1.0);
+          if (cost < gScore[n]) {
+            gScore[n] = cost;
+            fScore[n] = cost + h(n);
+            came[n] = cur;
+            push(n);
+          }
+        }
+      }
+    }
+    if (!found) return null;
+    final cells = <int>[];
+    var c = goal;
+    while (c != -1 && c != s0) {
+      cells.add(c);
+      c = came[c];
+    }
+    final rev = cells.reversed.toList();
+    // gereksiz ara noktaları at (görüş hattı)
+    bool los(double ax, double ay, double bx, double by) {
+      final d = _d(ax, ay, bx, by);
+      final n = max(1, (d / 8).ceil());
+      for (var k = 1; k < n; k++) {
+        final px = ax + (bx - ax) * k / n, py = ay + (by - ay) * k / n;
+        final cell = cl(py) * gridN + cl(px);
+        if (!free(cell)) return false;
+        // birimin genişliği: komşu hücrelere de bak
+        for (final o in const [[8, 0], [-8, 0], [0, 8], [0, -8]]) {
+          final c2 = cl(py + o[1]) * gridN + cl(px + o[0]);
+          if (!free(c2)) return false;
+        }
+      }
+      return true;
+    }
+
+    final pts = <Offset2>[];
+    var ax = sx, ay = sy;
+    var k = 0;
+    while (k < rev.length) {
+      var best = k;
+      for (var m = rev.length - 1; m > k; m--) {
+        final bx = (rev[m] % gridN) * wallSeg + wallSeg / 2;
+        final by = (rev[m] ~/ gridN) * wallSeg + wallSeg / 2;
+        if (los(ax, ay, bx, by)) {
+          best = m;
+          break;
+        }
+      }
+      final bx = (rev[best] % gridN) * wallSeg + wallSeg / 2;
+      final by = (rev[best] ~/ gridN) * wallSeg + wallSeg / 2;
+      pts.add(Offset2(bx, by));
+      ax = bx;
+      ay = by;
+      k = best + 1;
+    }
+    if (pts.isNotEmpty) pts[pts.length - 1] = Offset2(gx, gy);
+    return pts;
+  }
+
   void _wallCollide(double dt) {
+    _gridT -= dt;
+    if (_gridT <= 0) {
+      _gridT = 0.5;
+      _rebuildGrids();
+    }
+    _pathBudget = 6;
     final walls = <Building>[];
-    final gates = <Team, List<Building>>{};
     for (final e in ents.values) {
       if (e is Building && !e.dead && (isWall(e.kind) || e.kind == BuildKind.castle)) {
         walls.add(e);
-        if (e.kind == BuildKind.gate && e.built) {
-          (gates[e.team] ??= []).add(e);
-        }
       }
     }
     if (walls.isEmpty) return;
     for (final e in ents.values) {
       if (e is! Unit || e.dead) continue;
-      final ownGates = gates[e.team];
+      if (e.pathCd > 0) e.pathCd -= dt;
       var blocked = -1;
       var ownBlock = false;
       for (final w in walls) {
-        final own = w.team == e.team;
-        if (own && (w.kind == BuildKind.gate || w.kind == BuildKind.castle)) {
-          continue;
-        }
-        if (!w.built && w.progress < 0.3) continue;
+        if (!_blocksFor(w, e.team)) continue;
         final h = w.radius + e.radius - 2;
         final dx = e.x - w.x, dy = e.y - w.y;
         if (dx.abs() >= h || dy.abs() >= h) continue;
@@ -1600,7 +1791,7 @@ class Game {
           e.y += dy >= 0 ? py : -py;
         }
         blocked = w.id;
-        ownBlock = own;
+        ownBlock = w.team == e.team;
       }
       if (blocked >= 0) {
         e.blockedBy = blocked;
@@ -1609,56 +1800,52 @@ class Game {
         e.blockT = max(0.0, e.blockT - dt * 2);
         if (e.blockT <= 0) e.blockedBy = -1;
       }
-      if (ownBlock && ownGates == null && e.blockT > 0.6) {
-        if (e.team == Team.player && _gateHint <= 0) {
-          _gateHint = 15;
-          say('Birimlerin duvara takıldı: bir duvar parçasını kapıya çevir');
-        }
-        continue;
-      }
-      if (ownBlock && ownGates != null && e.blockT > 0.3) {
-        // kendi duvarına takıldı: en uygun kapıdan geç
+      if (blocked < 0 || e.blockT < 0.25) continue;
+      if (e.state == UState.idle) continue;
+      if (e.kind == UnitKind.wolf || e.kind == UnitKind.deer) continue;
+      // yol ara
+      if (e.pathCd <= 0 && _pathBudget > 0 && (!e.hasWp || e.blockT > 1.5)) {
+        _pathBudget--;
         final goal = _goalOf(e);
-        if (goal != null && (!e.hasWp || e.blockT > 2.5)) {
-          Building? best;
-          var bs = 1e9;
-          for (final gt in ownGates) {
-            if (e.hasWp && gt.x == e.wpX && gt.y == e.wpY) continue;
-            final sc = _d(e.x, e.y, gt.x, gt.y) + _d(gt.x, gt.y, goal.x, goal.y);
-            if (sc < bs) {
-              bs = sc;
-              best = gt;
-            }
-          }
-          if (best != null) {
+        if (goal != null) {
+          final path = findPath(e.team, e.x, e.y, goal.x, goal.y);
+          if (path != null) {
+            e.path = path;
+            e.pathI = 0;
             e.hasWp = true;
-            e.wpX = best.x;
-            e.wpY = best.y;
             e.blockT = 0;
+            e.pathCd = 0.8;
+            continue;
           }
         }
-        continue;
-      }
-      if (e.blockT > 0.8 &&
-          e.blockedBy >= 0 &&
-          !ownBlock &&
-          e.team != Team.nature &&
-          e.kind != UnitKind.sheep &&
-          e.kind != UnitKind.priest &&
-          e.state != UState.attack &&
-          e.state != UState.idle) {
-        final w = ents[e.blockedBy];
-        if (w != null && !w.dead) {
-          final keep = e.state == UState.attackMove;
-          e.state = UState.attack;
-          e.targetId = w.id;
-          e.hasDest = keep || e.hasDest;
-          e.blockT = 0;
-          e.hasWp = false;
+        e.pathCd = 2.5;
+        // yol yok
+        if (ownBlock) {
+          if (e.team == Team.player && _gateHint <= 0) {
+            _gateHint = 15;
+            say('Birimlerin dışarı çıkamıyor: bir duvar parçasını kapıya çevir');
+          }
+          continue;
+        }
+        if (e.team != Team.nature &&
+            e.kind != UnitKind.sheep &&
+            e.kind != UnitKind.priest &&
+            e.state != UState.attack) {
+          final w = ents[e.blockedBy];
+          if (w != null && !w.dead) {
+            final keep = e.state == UState.attackMove;
+            e.state = UState.attack;
+            e.targetId = w.id;
+            e.hasDest = keep || e.hasDest;
+            e.blockT = 0;
+            e.hasWp = false;
+            e.path = const [];
+          }
         }
       }
     }
   }
+
 
   void _separate(double dt) {
     final us = <Unit>[];
@@ -1828,12 +2015,19 @@ class Game {
 
   bool _moveToward(Unit u, double tx, double ty, double dt, double stop) {
     if (u.hasWp) {
-      if (_d(u.x, u.y, u.wpX, u.wpY) < 8) {
-        u.hasWp = false;
-      } else {
-        _stepToward(u, u.wpX, u.wpY, dt, 2);
+      while (u.pathI < u.path.length) {
+        final p = u.path[u.pathI];
+        if (_d(u.x, u.y, p.x, p.y) < 9) {
+          u.pathI++;
+          continue;
+        }
+        // hedefe zaten yakınsak yolu bırak
+        if (_d(u.x, u.y, tx, ty) <= stop + 2) break;
+        _stepToward(u, p.x, p.y, dt, 2);
         return false;
       }
+      u.hasWp = false;
+      u.path = const [];
     }
     return _stepToward(u, tx, ty, dt, stop);
   }

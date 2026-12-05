@@ -13,6 +13,10 @@ dependencies:
   url_launcher: ^6.3.0
   audioplayers: ^6.1.0
 
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
 flutter:
   uses-material-design: true
   assets:
