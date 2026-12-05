@@ -711,8 +711,13 @@ class WorldPainter extends CustomPainter {
           c.drawRect(rr, _stroke(edge, 0.8));
         }
       }
-      final straight = links.length == 2 && (links[0] + links[1]).distance < 1;
-      if (!straight) {
+      var tower = links.length != 2;
+      if (links.length == 2) {
+        final a0 = links[0] / links[0].distance, a1 = links[1] / links[1].distance;
+        final dot = a0.dx * a1.dx + a0.dy * a1.dy;
+        tower = dot > -0.5; // 120 dereceden keskin köşe
+      }
+      if (tower) {
         // uç, köşe ya da tek parça: küçük kule
         _stoneWall(c, Rect.fromLTWH(b.x - 10, b.y - 22, 20, 26));
         for (var i = 0; i < 3; i++) {
