@@ -1,0 +1,20 @@
+name: APK teshis
+
+on:
+  workflow_dispatch:
+
+jobs:
+  teshis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Son APK'yi incele
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download son-surum -R ${{ github.repository }} -p dartex-age.apk -D .
+          ls -la dartex-age.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --verbose --print-certs dartex-age.apk | head -20
+          $BT/aapt dump badging dartex-age.apk | head -5
+          $BT/aapt dump badging dartex-age.apk | grep -i "sdkVersion\|native-code"
+          unzip -l dartex-age.apk | grep -i "mipmap\|AndroidManifest" | head
