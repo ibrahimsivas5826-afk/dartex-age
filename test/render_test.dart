@@ -167,6 +167,81 @@ void main() {
       final h0 = hearthOf(g0, Team.player);
       await shot('baslangic', g0, h0.x + 60, h0.y - 40, 1.0);
 
+      // ---------------- sahne 3: göl, balıkçılar, demir çağı ordusu, mancınık, anıt
+      final g4 = Game(21, Difficulty.orta);
+      final h4 = hearthOf(g4, Team.player);
+      const n = Game.gridN;
+      var lx = 0.0, ly = 0.0, best = 1e9;
+      var waterCells = 0;
+      for (var i = 0; i < n * n; i++) {
+        if (g4.water[i] == 0) continue;
+        waterCells++;
+        final x = (i % n) * 24.0 + 12, y = (i ~/ n) * 24.0 + 12;
+        final d = (x - h4.x).abs() + (y - h4.y).abs();
+        if (d < best) {
+          best = d;
+          lx = x;
+          ly = y;
+        }
+      }
+      log('su hucresi: $waterCells, en yakin gol: ${lx.round()},${ly.round()}');
+      // balıkçılar
+      final fishes = g4.ents.values.whereType<ResNode>().where((r) => g4.isWater(r.x, r.y)).toList();
+      log('balik sayisi: ${fishes.length}');
+      fishes.sort((a, b) => ((a.x - lx).abs() + (a.y - ly).abs()).compareTo((b.x - lx).abs() + (b.y - ly).abs()));
+      final fv = g4.ents.values.whereType<Unit>().where((u) => u.team == Team.player && u.kind == UnitKind.villager).toList();
+      for (var i = 0; i < fv.length && i < fishes.length; i++) {
+        fv[i].x = fishes[i].x + 60;
+        fv[i].y = fishes[i].y + 60;
+        g4.orderGather(fv[i], fishes[i]);
+      }
+      final f4 = g4.fac[Team.player]!;
+      f4.age = 4;
+      f4.techs.addAll([Tech.armor, Tech.ironSword, Tech.chainMail]);
+      for (var i = 0; i < 4; i++) {
+        g4.addUnit(Team.player, UnitKind.spearman, lx - 60 + i * 22, ly - 120);
+      }
+      g4.addUnit(Team.player, UnitKind.archer, lx - 30, ly - 150);
+      g4.addUnit(Team.player, UnitKind.guard, lx + 10, ly - 150);
+      g4.addUnit(Team.player, UnitKind.horseman, lx + 50, ly - 150);
+      g4.addUnit(Team.player, UnitKind.trebuchet, lx + 120, ly - 130);
+      g4.addBuilding(Team.player, BuildKind.wonder, lx - 200, ly - 160, built: true);
+      g4.decals.add(Decal(lx + 140, ly - 40, 0, 1, 1, 10));
+      g4.decals.add(Decal(lx + 160, ly - 30, 0, 0, 1, 10));
+      g4.decals.add(Decal(lx + 200, ly - 60, 1, 1, 28, 45));
+      for (var i = 0; i < 80; i++) {
+        g4.update(0.05);
+      }
+      revealAll(g4);
+      var fishing = 0;
+      for (final v in fv) {
+        if (v.state == UState.gather && v.working) fishing++;
+      }
+      log('balik tutan koylu: $fishing / ${min(fv.length, fishes.length)}');
+      await shot('gol_ve_ordu', g4, lx, ly - 70, 1.0);
+      // gölün karşı tarafına yürüyüş
+      final walker = g4.addUnit(Team.player, UnitKind.spearman, lx, ly - 200);
+      double lakeMinY = 1e9, lakeMaxY = 0;
+      for (var i = 0; i < n * n; i++) {
+        if (g4.water[i] == 0) continue;
+        final x = (i % n) * 24.0 + 12, y = (i ~/ n) * 24.0 + 12;
+        if ((x - lx).abs() < 40) {
+          lakeMinY = min(lakeMinY, y);
+          lakeMaxY = max(lakeMaxY, y);
+        }
+      }
+      walker.y = lakeMinY - 60;
+      g4.orderMove(walker, lx, lakeMaxY + 60);
+      var tt = 0.0;
+      var wet = false;
+      while (tt < 60 && walker.state == UState.move) {
+        g4.update(0.05);
+        tt += 0.05;
+        if (g4.isWater(walker.x, walker.y)) wet = true;
+      }
+      log('golun karsisina yuruyus: ${walker.state == UState.idle ? "BASARILI" : "BASARISIZ"} '
+          '(${tt.toStringAsFixed(1)} sn), suya girdi mi: $wet');
+
       // ---------------- sahne 2: rakip köyü (ilerlemiş oyun)
       final g3 = Game(11, Difficulty.zor);
       for (var i = 0; i < 20 * 60 * 9; i++) {

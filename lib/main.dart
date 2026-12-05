@@ -160,7 +160,10 @@ class _MenuPageState extends State<MenuPage> {
             '• Kapı: bir duvar parçasına dokun, "Kapı Yap"a bas. Kapın olduğunda duvarlar senin birimlerini de durdurur; birimlerin en uygun kapıya yönelip oradan geçer.\n'
             '• Yıkılan duvarın yerine yeniden duvar çekince parçalar boşluğa tam oturur.\n'
             '• Bina yıkmak: binana dokun, "Yık"a iki kez bas. Bitmemiş inşaatın bedeli geri gelir.\n'
-            '• Kale (Bakır Çağı): çok sağlam, uzağa 5 ok birden atar, Muhafız yetiştirir.\n'
+            '• Kale (Bakır Çağı): çok sağlam, uzağa 5 ok birden atar, Muhafız yetiştirir. Demir Çağı\'nda binaları çok uzaktan yıkan Mancınık yapar.\n'
+            '• Göller: birimler etrafından dolaşır. Köylüyle kıyıdaki balığa dokun, kıyıdan balık tutar.\n'
+            '• Demir Çağı: Demirci\'de Demir Kılıç ve Zincir Zırh, askerlerin demir miğfer takar.\n'
+            '• Anıt (Demir Çağı, 1000 odun + 1000 taş): bitince 5 dakika ayakta kalırsa oyunu kazanırsın. Rakip de anıt dikebilir, onu yıkmalısın!\n'
             '• Sağ üstteki hoparlöre dokunarak sesi açıp kapatabilirsin.',
             style: TextStyle(fontSize: 15, height: 1.4),
           ),
@@ -1086,7 +1089,7 @@ class _GamePageState extends State<GamePage>
           final e = game.train(Team.player, b, UnitKind.villager);
           if (e != null) _toast(e);
         }));
-        if (f.age < 3) {
+        if (f.age < maxAge) {
           final n = f.age + 1;
           acts.add(_act('Çağ Atla', _costStr(food: ageFood[n], wood: ageWood[n], stone: ageStone[n], gold: ageGold[n]),
               f.food >= ageFood[n] && f.wood >= ageWood[n] && f.stone >= ageStone[n] && f.gold >= ageGold[n], () {
@@ -1148,12 +1151,17 @@ class _GamePageState extends State<GamePage>
           }
         }));
       } else if (b.built && b.kind == BuildKind.castle) {
-        final st = unitStats[UnitKind.guard]!;
-        acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
-            f.food >= st.food && f.gold >= st.gold, () {
-          final e = game.train(Team.player, b, UnitKind.guard);
-          if (e != null) _toast(e);
-        }));
+        for (final k in [UnitKind.guard, UnitKind.trebuchet]) {
+          final st = unitStats[k]!;
+          final ageOk = f.age >= st.minAge;
+          acts.add(_act(
+              st.name,
+              ageOk ? _costStr(food: st.food, wood: st.wood, gold: st.gold) : 'Çağ ${st.minAge}',
+              ageOk && f.food >= st.food && f.wood >= st.wood && f.gold >= st.gold, () {
+            final e = game.train(Team.player, b, k);
+            if (e != null) _toast(e);
+          }));
+        }
       } else if (b.built && b.kind == BuildKind.temple) {
         final st = unitStats[UnitKind.priest]!;
         acts.add(_act(st.name, _costStr(food: st.food, gold: st.gold),
@@ -1293,6 +1301,7 @@ class _GamePageState extends State<GamePage>
           BuildKind.palisade,
           BuildKind.wall,
           BuildKind.castle,
+          BuildKind.wonder,
         ]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;
@@ -1465,6 +1474,38 @@ class _GamePageState extends State<GamePage>
                           child: _panelBody(),
                         ),
                       ),
+                      if (game.wonderT.isNotEmpty)
+                        Positioned(
+                          top: 40,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final e in game.wonderT.entries)
+                                    Container(
+                                      margin: const EdgeInsets.only(bottom: 3),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: e.key == Team.player
+                                            ? const Color(0xCC1E4E8C)
+                                            : const Color(0xCC8C1E1E),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '${e.key == Team.player ? 'Senin Anıtın' : 'Rakip Anıtı'}: '
+                                        '${((wonderWin - e.value) ~/ 60)}:${((wonderWin - e.value) % 60).floor().toString().padLeft(2, '0')} kaldı',
+                                        style: const TextStyle(
+                                            fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       if (game.ageFx > 0)
                         Positioned.fill(
                           child: IgnorePointer(
