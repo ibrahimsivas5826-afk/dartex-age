@@ -612,6 +612,7 @@ class Game {
   final List<SoundEv> sfx = [];
   final List<Unit> _toGarrison = [];
   double _horn = 0;
+  double _gateHint = 0;
 
   void sound(String n, [double x = -1, double y = -1]) {
     if (sfx.length < 40) sfx.add(SoundEv(n, x, y));
@@ -1267,18 +1268,41 @@ class Game {
     return pts;
   }
 
-  bool _wallSpotOk(double x, double y) {
+  /// Ağaç ve çalılar duvarı engellemez (duvar onları keser).
+  bool wallSpotOk(double x, double y) {
     if (x < 20 || y < 20 || x > worldW - 20 || y > worldH - 20) return false;
     for (final e in ents.values) {
       if (e.dead) continue;
       if (e is Building) {
         final lim = isWall(e.kind) ? wallSeg * 0.45 : e.radius + 14;
         if (_d(x, y, e.x, e.y) < lim) return false;
-      } else if (e is ResNode) {
+      } else if (e is ResNode &&
+          (e.type == ResType.stone || e.type == ResType.gold)) {
         if (_d(x, y, e.x, e.y) < e.radius + 12) return false;
       }
     }
     return true;
+  }
+
+  /// Duvar noktası mevcut duvarın üstüne mi düşüyor (zaten kapalı).
+  bool wallSpotTaken(double x, double y) {
+    for (final e in ents.values) {
+      if (e is Building && !e.dead && isWall(e.kind) && _d(x, y, e.x, e.y) < wallSeg * 0.45) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _clearForWall(double x, double y) {
+    for (final e in ents.values) {
+      if (e is ResNode &&
+          !e.dead &&
+          (e.type == ResType.wood || (e.type == ResType.food && !e.carcass)) &&
+          _d(x, y, e.x, e.y) < e.radius + 14) {
+        e.amount = 0;
+      }
+    }
   }
 
   /// Kaç parça kurulabilir, toplam maliyet.
@@ -1287,7 +1311,7 @@ class Game {
     final s = buildStats[k]!;
     var n = 0;
     for (final p in wallPoints(x0, y0, x1, y1)) {
-      if (_wallSpotOk(p.x, p.y)) n++;
+      if (wallSpotOk(p.x, p.y)) n++;
     }
     return (n, n * s.wood, n * s.stone);
   }
@@ -1301,8 +1325,9 @@ class Game {
     Building? first;
     var made = 0;
     for (final p in wallPoints(x0, y0, x1, y1)) {
-      if (!_wallSpotOk(p.x, p.y)) continue;
+      if (!wallSpotOk(p.x, p.y)) continue;
       if (f.wood < s.wood || f.stone < s.stone) break;
+      _clearForWall(p.x, p.y);
       f.wood -= s.wood;
       f.stone -= s.stone;
       final b = addBuilding(t, k, p.x, p.y, built: false);
@@ -1415,6 +1440,7 @@ class Game {
     }
     _toGarrison.clear();
     if (_horn > 0) _horn -= dt;
+    if (_gateHint > 0) _gateHint -= dt;
     _separate(dt);
     _wallCollide(dt);
     _botUpdate(dt);
@@ -1560,9 +1586,8 @@ class Game {
       var ownBlock = false;
       for (final w in walls) {
         final own = w.team == e.team;
-        if (own) {
-          if (w.kind == BuildKind.gate || w.kind == BuildKind.castle) continue;
-          if (ownGates == null) continue;
+        if (own && (w.kind == BuildKind.gate || w.kind == BuildKind.castle)) {
+          continue;
         }
         if (!w.built && w.progress < 0.3) continue;
         final h = w.radius + e.radius - 2;
@@ -1583,6 +1608,13 @@ class Game {
       } else {
         e.blockT = max(0.0, e.blockT - dt * 2);
         if (e.blockT <= 0) e.blockedBy = -1;
+      }
+      if (ownBlock && ownGates == null && e.blockT > 0.6) {
+        if (e.team == Team.player && _gateHint <= 0) {
+          _gateHint = 15;
+          say('Birimlerin duvara takıldı: bir duvar parçasını kapıya çevir');
+        }
+        continue;
       }
       if (ownBlock && ownGates != null && e.blockT > 0.3) {
         // kendi duvarına takıldı: en uygun kapıdan geç
@@ -2393,7 +2425,7 @@ class Game {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
-    } else if (_botPal >= 12 && _botGates < 4 && f.wood >= 40) {
+    } else if (false && _botPal >= 12 && _botGates < 4 && f.wood >= 40) {
       final a = (_botGates * 3 + 1.5) / 12 * 2 * pi;
       final gx = hearth.x + cos(a) * 270, gy = hearth.y + sin(a) * 270;
       Building? best;
@@ -2487,6 +2519,31 @@ class Game {
     final x0 = hearth.x + cos(a0) * r, y0 = hearth.y + sin(a0) * r;
     final x1 = hearth.x + cos(a1) * r, y1 = hearth.y + sin(a1) * r;
     placeWall(Team.enemy, k, x0, y0, x1, y1, builders);
+    if (step % 3 == 1) {
+      final am = (a0 + a1) / 2;
+      final gx = hearth.x + cos(am) * r, gy = hearth.y + sin(am) * r;
+      Building? best;
+      var bd = 30.0;
+      for (final e in ents.values) {
+        if (e is Building && e.team == Team.enemy && e.kind == k && !e.built) {
+          final d = _d(e.x, e.y, gx, gy);
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        }
+      }
+      if (best != null) {
+        ents.remove(best.id);
+        final g = addBuilding(Team.enemy, BuildKind.gate, best.x, best.y);
+        g.amount = k == BuildKind.wall ? 1 : 0;
+        g.maxHp = k == BuildKind.wall ? 1100 : 300;
+        g.hp = max(1.0, g.maxHp * 0.1);
+        for (final v in builders) {
+          if (v.targetId == best.id) orderBuild(v, g);
+        }
+      }
+    }
     return true;
   }
 

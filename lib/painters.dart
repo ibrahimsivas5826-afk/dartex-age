@@ -193,6 +193,12 @@ class WorldPainter extends CustomPainter {
     final view = Rect.fromLTWH(camX - 100, camY - 100, vw + 200, vh + 200);
 
     _ground(canvas, view);
+    _wallMap.clear();
+    for (final e in g.ents.values) {
+      if (e is Building && !e.dead && isWall(e.kind)) {
+        _wallMap[_cellKey(e.x, e.y)] = e;
+      }
+    }
 
     final res = <ResNode>[];
     final blds = <Building>[];
@@ -275,8 +281,15 @@ class WorldPainter extends CustomPainter {
       }
       canvas.restore();
       for (final pt in pts) {
+        final ok = g.wallSpotOk(pt.x, pt.y) || g.wallSpotTaken(pt.x, pt.y);
         canvas.drawRect(Rect.fromCenter(center: Offset(pt.x, pt.y), width: 24, height: 24),
-            _stroke(ghostOk ? const Color(0xFF44FF44) : const Color(0xFFFF4444), 1.2));
+            _stroke(ghostOk && ok ? const Color(0xFF44FF44) : const Color(0xFFFF4444),
+                ok ? 1.2 : 2.5));
+        if (!ok) {
+          final xp = _stroke(const Color(0xFFFF4444), 2.5);
+          canvas.drawLine(Offset(pt.x - 8, pt.y - 8), Offset(pt.x + 8, pt.y + 8), xp);
+          canvas.drawLine(Offset(pt.x + 8, pt.y - 8), Offset(pt.x - 8, pt.y + 8), xp);
+        }
       }
       if (wallStart != null) {
         canvas.drawCircle(wallStart!, 6, _p(const Color(0xFFFFEB3B)));
@@ -601,9 +614,113 @@ class WorldPainter extends CustomPainter {
 
   // ---------------------------------------------------------------- binalar
 
+  final Map<int, Building> _wallMap = {};
+
+  int _cellKey(double x, double y) =>
+      (x / wallSeg).floor() * 100000 + (y / wallSeg).floor();
+
+  static const List<List<int>> _dirs = [
+    [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1],
+  ];
+
+  void _drawWallPiece(Canvas c, Building b) {
+    final cx = (b.x / wallSeg).floor(), cy = (b.y / wallSeg).floor();
+    final links = <Offset>[];
+    for (final d in _dirs) {
+      final n = _wallMap[(cx + d[0]) * 100000 + (cy + d[1])];
+      if (n == null || n.team != b.team) continue;
+      // çapraz bağlantıyı, aynı köşeyi dik komşular zaten kapatıyorsa atla
+      if (d[0] != 0 && d[1] != 0) {
+        final h = _wallMap[(cx + d[0]) * 100000 + cy];
+        final v = _wallMap[cx * 100000 + (cy + d[1])];
+        if ((h != null && h.team == b.team) || (v != null && v.team == b.team)) continue;
+      }
+      links.add(Offset(n.x - b.x, n.y - b.y) / 2);
+    }
+    final o = Offset(b.x, b.y);
+    final col = teamColor(b.team);
+    final stone = b.kind == BuildKind.wall;
+    // gölge
+    for (final l in links) {
+      c.drawLine(o + const Offset(4, 10), o + l + const Offset(4, 10),
+          _stroke(const Color(0x30000000), stone ? 22 : 14));
+    }
+    if (stone) {
+      const face = Color(0xFF9E9684), top = Color(0xFFC9C1AE), edge = Color(0xFF6E685B);
+      for (final l in links) {
+        c.drawLine(o + const Offset(0, 2), o + l + const Offset(0, 2), _stroke(edge, 21));
+        c.drawLine(o + const Offset(0, 2), o + l + const Offset(0, 2), _stroke(face, 18));
+      }
+      for (final l in links) {
+        c.drawLine(o + const Offset(0, -7), o + l + const Offset(0, -7), _stroke(edge, 15));
+        c.drawLine(o + const Offset(0, -7), o + l + const Offset(0, -7), _stroke(top, 12));
+        final len = l.distance;
+        if (len > 1) {
+          final dir = l / len;
+          for (var t0 = 3.0; t0 < len; t0 += 7) {
+            final q = o + dir * t0 + const Offset(0, -12);
+            c.drawRect(Rect.fromCenter(center: q, width: 4, height: 4), _p(top));
+            c.drawRect(Rect.fromCenter(center: q, width: 4, height: 4), _stroke(edge, 0.8));
+          }
+        }
+        c.drawLine(o + const Offset(0, 10), o + l + const Offset(0, 10), _stroke(col, 2));
+      }
+      if (links.length != 2 ||
+          (links[0] + links[1]).distance > 1) {
+        // uç, köşe ya da tek parça: küçük kule
+        _stoneWall(c, Rect.fromLTWH(b.x - 10, b.y - 16, 20, 26));
+        for (var i = 0; i < 3; i++) {
+          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 21, 5, 6), _p(top));
+          c.drawRect(Rect.fromLTWH(b.x - 10 + i * 7.5, b.y - 21, 5, 6), _stroke(edge, 0.9));
+        }
+        c.drawRect(Rect.fromLTWH(b.x - 10, b.y + 8, 20, 2), _p(col));
+      }
+    } else {
+      final stake = _p(const Color(0xFF8B6A3E));
+      final tipP = _p(const Color(0xFFA67C4E));
+      final line = _stroke(const Color(0xFF5D4027), 0.8);
+      void drawStake(Offset q, int i) {
+        final h = 20.0 + ((i * 7 + q.dx.toInt()) % 5);
+        c.drawRect(Rect.fromLTWH(q.dx - 2.6, q.dy + 8 - h, 5.2, h), stake);
+        final tip = Path()
+          ..moveTo(q.dx - 2.6, q.dy + 8 - h)
+          ..lineTo(q.dx, q.dy + 3 - h)
+          ..lineTo(q.dx + 2.6, q.dy + 8 - h)
+          ..close();
+        c.drawPath(tip, tipP);
+        c.drawLine(Offset(q.dx + 2, q.dy + 8 - h), Offset(q.dx + 2, q.dy + 8), line);
+      }
+
+      final pts = <Offset>[o];
+      for (final l in links) {
+        final len = l.distance;
+        if (len < 1) continue;
+        final dir = l / len;
+        for (var t0 = 5.0; t0 <= len + 0.1; t0 += 5) {
+          pts.add(o + dir * t0);
+        }
+      }
+      pts.sort((a, b) => a.dy.compareTo(b.dy));
+      var i = 0;
+      for (final q in pts) {
+        drawStake(q, i++);
+      }
+      for (final l in links) {
+        c.drawLine(o + const Offset(0, -3), o + l + const Offset(0, -3),
+            _stroke(const Color(0xFF5D4027), 1.6));
+        c.drawLine(o + const Offset(0, 8), o + l + const Offset(0, 8), _stroke(col, 2));
+      }
+      if (links.isEmpty) {
+        c.drawRect(Rect.fromLTWH(b.x - 6, b.y + 8, 12, 2), _p(col));
+      }
+    }
+  }
+
   void _drawBuilding(Canvas c, Building b) {
     final s = buildStats[b.kind]!;
-    if (b.built) {
+    if (b.built && (b.kind == BuildKind.wall || b.kind == BuildKind.palisade)) {
+      _drawWallPiece(c, b);
+    } else if (b.built) {
       _buildingArt(c, b.kind, b.x, b.y, b.team, b.amount);
     } else {
       final rect = Rect.fromCenter(

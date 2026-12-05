@@ -1022,7 +1022,12 @@ class _GamePageState extends State<GamePage>
             Team.player, k, wallStart!.dx, wallStart!.dy, c.dx, c.dy);
         final ce = game.costError(Team.player, k);
         ok = plan.$1 > 0 && ce == null;
+        var gaps = 0;
+        for (final pt in game.wallPoints(wallStart!.dx, wallStart!.dy, c.dx, c.dy)) {
+          if (!game.wallSpotOk(pt.x, pt.y) && !game.wallSpotTaken(pt.x, pt.y)) gaps++;
+        }
         msg = '${st.name}: işareti BİTİŞE getir. ${plan.$1} parça';
+        if (gaps > 0) msg += ' ⚠ $gaps boşluk (maden/bina)';
         cost = _costStr(wood: plan.$2, stone: plan.$3);
         if (me.wood < plan.$2 || me.stone < plan.$3) {
           msg += ' (kaynak yetene kadar kurulur)';
