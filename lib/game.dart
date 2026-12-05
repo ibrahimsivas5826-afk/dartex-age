@@ -2585,8 +2585,23 @@ class Game {
       if (v.state == UState.idle && !hearth.alarm) _botAssign(v, hearth);
     }
 
+    // çağ atlama vakti geldiyse kaynak biriktir
+    final ageTime = f.age == 1 ? cfg.age2 : cfg.age3;
+    final saving = f.age < 3 &&
+        time > ageTime &&
+        !hearth.queue.any((j) => j.ageUp) &&
+        vills.length >= cfg.vills ~/ 2;
+    if (saving) {
+      final e = ageUp(Team.enemy, hearth);
+      if (e == null) return;
+    }
+    final needFood = saving ? ageFood[f.age + 1] + 50 : 0;
+
     final wantVills = cfg.vills + (f.age - 1) * cfg.villsPerAge;
-    if (vills.length < wantVills && hearth.built && hearth.queue.length < 2) {
+    if (vills.length < wantVills &&
+        hearth.built &&
+        hearth.queue.length < 2 &&
+        f.food >= needFood) {
       train(Team.enemy, hearth, UnitKind.villager);
     }
 
@@ -2616,17 +2631,6 @@ class Game {
           repairing++;
         }
       }
-    }
-
-    // çağ atlama vakti geldiyse kaynak biriktir
-    final ageTime = f.age == 1 ? cfg.age2 : cfg.age3;
-    final saving = f.age < 3 &&
-        time > ageTime &&
-        !hearth.queue.any((j) => j.ageUp) &&
-        vills.length >= cfg.vills ~/ 2;
-    if (saving) {
-      final e = ageUp(Team.enemy, hearth);
-      if (e == null) return;
     }
 
     // duvarlar: önce çit halkası, sonra (orta/zor) taş halka

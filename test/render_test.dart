@@ -167,6 +167,10 @@ void main() {
         g3.update(0.05);
         if (g3.winner != null) break;
       }
+      final ef = g3.fac[Team.enemy]!;
+      log('rakip kaynak: yiyecek ${ef.food.round()} odun ${ef.wood.round()} tas ${ef.stone.round()} '
+          'altin ${ef.gold.round()}, koylu ${g3.ents.values.where((e) => e is Unit && e.team == Team.enemy && e.kind == UnitKind.villager).length}, '
+          'oyuncu yenildi mi: ${g3.winner}');
       final eh = g3.findBuilding(Team.enemy, BuildKind.hearth);
       log('9 dk sonra rakip: cag ${g3.fac[Team.enemy]!.age}, nufus ${g3.fac[Team.enemy]!.pop}, '
           'duvar ${g3.ents.values.where((e) => e is Building && e.team == Team.enemy && isWall(e.kind)).length}');
