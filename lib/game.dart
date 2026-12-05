@@ -2605,6 +2605,20 @@ class Game {
       train(Team.enemy, hearth, UnitKind.villager);
     }
 
+    if (f.age >= 2 && f.wood >= 60) {
+      var farms = 0;
+      var farmPending = false;
+      for (final e in ents.values) {
+        if (e is Building && e.team == Team.enemy && e.kind == BuildKind.farm) {
+          farms++;
+          if (!e.built) farmPending = true;
+        }
+      }
+      final natural = _nearestResourceAt(Team.enemy, ResType.food, hearth.x, hearth.y, 420);
+      final want = natural == null ? vills.length ~/ 3 : vills.length ~/ 6;
+      if (!farmPending && farms < want) _botBuild(BuildKind.farm, hearth, vills);
+    }
+
     if (!hutPending &&
         f.pop + 3 >= f.popCap &&
         f.popCap < 60 &&

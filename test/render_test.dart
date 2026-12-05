@@ -161,6 +161,12 @@ void main() {
       log('cit duvar yapimi: $before parcanin ${before - unbuilt()} tanesi '
           '${t.toStringAsFixed(0)} sn icinde bitti, mesaj: "${g2.message}"');
 
+      // ---------------- sahne 0: oyun başlangıcı
+      final g0 = Game(5, Difficulty.orta);
+      g0.update(0.05);
+      final h0 = hearthOf(g0, Team.player);
+      await shot('baslangic', g0, h0.x + 60, h0.y - 40, 1.0);
+
       // ---------------- sahne 2: rakip köyü (ilerlemiş oyun)
       final g3 = Game(11, Difficulty.zor);
       for (var i = 0; i < 20 * 60 * 9; i++) {
