@@ -149,7 +149,7 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.ram: UnitStats('Koçbaşı', 200, 40, 28, 22, 3.0, 22, 16, 0, 120, 3, 30),
   UnitKind.deer: UnitStats('Geyik', 25, 60, 0, 0, 1, 0, 11, 0, 0, 1),
   UnitKind.scout:
-      UnitStats('Keşif Atlısı', 90, 140, 5, 20, 1.4, 10, 13, 80, 0, 1),
+      UnitStats('Keşif Atlısı', 75, 145, 4, 20, 1.5, 10, 13, 80, 0, 1),
   UnitKind.sheep: UnitStats('Koyun', 20, 38, 0, 0, 1, 0, 10, 0, 0, 1),
   UnitKind.guard:
       UnitStats('Muhafız', 170, 72, 13, 22, 1.2, 18, 13, 70, 0, 3, 60),
