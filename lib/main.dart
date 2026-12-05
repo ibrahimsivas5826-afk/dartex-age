@@ -156,8 +156,10 @@ class _MenuPageState extends State<MenuPage> {
             '• Ocak\'ta Dokuma (köylü canı) ve El Arabası (daha çok taşıma, daha hızlı yürüme) geliştir.\n'
             '• Pazar\'da yiyecek, odun ve taşı altınla al ya da altın karşılığı sat. Fiyatlar alıp sattıkça değişir.\n'
             '• Güç dengesi: Mızraklı atlılara, Atlı okçulara, Okçu mızraklılara karşı üstündür.\n'
-            '• Duvar: köylü seç, "Çit Duvar" ya da "Taş Duvar"a bas. İşareti başlangıca getirip "Başlangıç", sonra bitişe getirip "İnşa Et". Düşman duvardan geçemez, yıkmak zorunda kalır. Senin birimlerin kendi duvarından geçebilir.\n'
-            '• Kapı: bir duvar parçasına dokun, "Kapı Yap"a bas. Senin birimlerin yaklaşınca kanatlar açılır, düşman geçemez.\n'
+            '• Duvar: köylü seç, "Çit Duvar" ya da "Taş Duvar"a bas. İşareti başlangıca getirip "Başlangıç", sonra bitişe getirip "İnşa Et". Düşman duvardan geçemez, yıkmak zorunda kalır. Kapı yapana kadar senin birimlerin kendi duvarından geçebilir.\n'
+            '• Kapı: bir duvar parçasına dokun, "Kapı Yap"a bas. Kapın olduğunda duvarlar senin birimlerini de durdurur; birimlerin en uygun kapıya yönelip oradan geçer.\n'
+            '• Yıkılan duvarın yerine yeniden duvar çekince parçalar boşluğa tam oturur.\n'
+            '• Bina yıkmak: binana dokun, "Yık"a iki kez bas. Bitmemiş inşaatın bedeli geri gelir.\n'
             '• Kale (Bakır Çağı): çok sağlam, uzağa 5 ok birden atar, Muhafız yetiştirir.\n'
             '• Sağ üstteki hoparlöre dokunarak sesi açıp kapatabilirsin.',
             style: TextStyle(fontSize: 15, height: 1.4),
@@ -306,6 +308,7 @@ class _GamePageState extends State<GamePage>
   final Set<int> sel = {};
   bool selectMode = false;
   BuildKind? placing;
+  int _demolishArm = -1;
   Offset? wallStart;
   int speed = 1;
   bool paused = false;
@@ -522,6 +525,7 @@ class _GamePageState extends State<GamePage>
   }
 
   void _onTap(Offset sp) {
+    _demolishArm = -1;
     if (game.winner != null || placing != null) return;
     final wp = _toWorld(sp);
     final hit = _hit(wp);
@@ -1170,6 +1174,27 @@ class _GamePageState extends State<GamePage>
             if (e != null) _toast(e);
           }));
         }
+      }
+      if (b.team == Team.player) {
+        final armed = _demolishArm == b.id;
+        acts.add(_act(armed ? 'Emin misin?' : 'Yık',
+            armed ? 'Yıkmak için bas' : (b.built ? 'Geri ödeme yok' : 'Bedeli geri gelir'),
+            true, () {
+          if (!armed) {
+            setState(() => _demolishArm = b.id);
+            _toast('${s.name} yıkılsın mı? Tekrar bas');
+            return;
+          }
+          _demolishArm = -1;
+          final e = game.demolish(Team.player, b);
+          if (e != null) {
+            _toast(e);
+          } else {
+            sel.clear();
+            _toast('${s.name} yıkıldı');
+          }
+          setState(() {});
+        }));
       }
       var info = '';
       if (b.queue.isNotEmpty) {

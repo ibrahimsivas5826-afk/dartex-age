@@ -213,6 +213,8 @@ class Unit extends Entity {
   double sfxT = 0;
   int blockedBy = -1;
   double blockT = 0;
+  bool hasWp = false;
+  double wpX = 0, wpY = 0;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -237,6 +239,7 @@ class Building extends Entity {
   double cooldown = 0;
   final List<Job> queue = [];
   final List<Unit> garrison = [];
+  bool demolished = false;
   bool alarm = false;
   bool hasRally = false;
   double rallyX = 0, rallyY = 0;
@@ -964,6 +967,7 @@ class Game {
   // ------------------------------------------------------------ emirler
 
   void orderMove(Unit u, double x, double y) {
+    u.hasWp = false;
     u.state = UState.move;
     u.destX = x;
     u.destY = y;
@@ -976,6 +980,7 @@ class Game {
   }
 
   void orderAttackMove(Unit u, double x, double y) {
+    u.hasWp = false;
     if (u.kind == UnitKind.priest) {
       orderMove(u, x + (rng.nextDouble() - 0.5) * 60, y + 80);
       return;
@@ -988,6 +993,7 @@ class Game {
   }
 
   void orderAttack(Unit u, Entity t) {
+    u.hasWp = false;
     if (u.kind == UnitKind.priest) return;
     u.state = UState.attack;
     u.targetId = t.id;
@@ -995,6 +1001,7 @@ class Game {
   }
 
   void orderGather(Unit u, Entity r) {
+    u.hasWp = false;
     final t = resTypeOf(r);
     if (t == null) return;
     if (u.cargoType != t) u.cargo = 0;
@@ -1005,6 +1012,7 @@ class Game {
   }
 
   void orderBuild(Unit u, Building b) {
+    u.hasWp = false;
     u.targetId = b.id;
     u.hasDest = false;
     u.state = UState.build;
@@ -1066,6 +1074,7 @@ class Game {
   }
 
   void orderGarrison(Unit u, Building b) {
+    u.hasWp = false;
     u.state = UState.garrison;
     u.targetId = b.id;
     u.hasDest = false;
@@ -1242,13 +1251,18 @@ class Game {
   }
 
   /// Duvar çizgisinin parça noktaları (başlangıçtan bitişe).
+  double _snap(double v) => (v / wallSeg).floor() * wallSeg + wallSeg / 2;
+
   List<Offset2> wallPoints(double x0, double y0, double x1, double y1) {
-    final d = _d(x0, y0, x1, y1);
-    final n = max(1, (d / wallSeg).round() + 1);
+    final ax = _snap(x0), ay = _snap(y0), bx = _snap(x1), by = _snap(y1);
+    final steps =
+        max(1, (max((bx - ax).abs(), (by - ay).abs()) / wallSeg).round());
     final pts = <Offset2>[];
-    for (var i = 0; i < n; i++) {
-      final k = n == 1 ? 0.0 : i / (n - 1);
-      pts.add(Offset2(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k));
+    for (var i = 0; i <= steps; i++) {
+      final k = i / steps;
+      final px = _snap(ax + (bx - ax) * k), py = _snap(ay + (by - ay) * k);
+      if (pts.isNotEmpty && pts.last.x == px && pts.last.y == py) continue;
+      pts.add(Offset2(px, py));
     }
     return pts;
   }
@@ -1258,7 +1272,7 @@ class Game {
     for (final e in ents.values) {
       if (e.dead) continue;
       if (e is Building) {
-        final lim = isWall(e.kind) ? wallSeg * 0.6 : e.radius + 14;
+        final lim = isWall(e.kind) ? wallSeg * 0.45 : e.radius + 14;
         if (_d(x, y, e.x, e.y) < lim) return false;
       } else if (e is ResNode) {
         if (_d(x, y, e.x, e.y) < e.radius + 12) return false;
@@ -1300,6 +1314,41 @@ class Game {
       orderBuild(u, first);
     }
     if (t == Team.player) say('$made parça duvar kuruluyor');
+    return null;
+  }
+
+  String? demolish(Team t, Building b) {
+    if (b.team != t || b.dead) return null;
+    if (b.kind == BuildKind.hearth) {
+      var n = 0;
+      for (final e in ents.values) {
+        if (e is Building &&
+            e.team == t &&
+            e.kind == BuildKind.hearth &&
+            !e.dead) {
+          n++;
+        }
+      }
+      if (n <= 1) return 'Son Ocak yıkılamaz';
+    }
+    if (!b.built) {
+      final f = fac[t]!;
+      final s = buildStats[b.kind]!;
+      f.wood += s.wood;
+      f.stone += s.stone;
+    }
+    if (b.garrison.isNotEmpty) ungarrison(b);
+    for (final j in b.queue) {
+      if (j.unit != null) {
+        final st = unitStats[j.unit]!;
+        fac[t]!.food += st.food;
+        fac[t]!.wood += st.wood;
+        fac[t]!.gold += st.gold;
+      }
+    }
+    b.queue.clear();
+    b.demolished = true;
+    b.hp = 0;
     return null;
   }
 
@@ -1410,7 +1459,9 @@ class Game {
         if (other != null) {
           if (e is Unit) {
             other.kills++;
-          } else if (e is Building && e.kind != BuildKind.farm) {
+          } else if (e is Building &&
+              e.kind != BuildKind.farm &&
+              !e.demolished) {
             other.razed++;
           }
         }
@@ -1463,18 +1514,56 @@ class Game {
     }
   }
 
+  Offset2? _goalOf(Unit u) {
+    if (u.state == UState.move || u.state == UState.attackMove) {
+      return Offset2(u.destX, u.destY);
+    }
+    if (u.state == UState.returning) {
+      Building? best;
+      var bd = 1e9;
+      for (final e in ents.values) {
+        if (e is Building &&
+            e.team == u.team &&
+            e.built &&
+            !e.dead &&
+            (e.kind == BuildKind.hearth || e.kind == BuildKind.storage)) {
+          final d = _dist(u, e);
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        }
+      }
+      return best == null ? null : Offset2(best.x, best.y);
+    }
+    final t = ents[u.targetId];
+    if (t == null) return null;
+    return Offset2(t.x, t.y);
+  }
+
   void _wallCollide(double dt) {
     final walls = <Building>[];
+    final gates = <Team, List<Building>>{};
     for (final e in ents.values) {
       if (e is Building && !e.dead && (isWall(e.kind) || e.kind == BuildKind.castle)) {
         walls.add(e);
+        if (e.kind == BuildKind.gate && e.built) {
+          (gates[e.team] ??= []).add(e);
+        }
       }
     }
+    if (walls.isEmpty) return;
     for (final e in ents.values) {
       if (e is! Unit || e.dead) continue;
+      final ownGates = gates[e.team];
       var blocked = -1;
+      var ownBlock = false;
       for (final w in walls) {
-        if (w.team == e.team) continue;
+        final own = w.team == e.team;
+        if (own) {
+          if (w.kind == BuildKind.gate || w.kind == BuildKind.castle) continue;
+          if (ownGates == null) continue;
+        }
         if (!w.built && w.progress < 0.3) continue;
         final h = w.radius + e.radius - 2;
         final dx = e.x - w.x, dy = e.y - w.y;
@@ -1486,6 +1575,7 @@ class Game {
           e.y += dy >= 0 ? py : -py;
         }
         blocked = w.id;
+        ownBlock = own;
       }
       if (blocked >= 0) {
         e.blockedBy = blocked;
@@ -1494,8 +1584,32 @@ class Game {
         e.blockT = max(0.0, e.blockT - dt * 2);
         if (e.blockT <= 0) e.blockedBy = -1;
       }
+      if (ownBlock && ownGates != null && e.blockT > 0.3) {
+        // kendi duvarına takıldı: en uygun kapıdan geç
+        final goal = _goalOf(e);
+        if (goal != null && (!e.hasWp || e.blockT > 2.5)) {
+          Building? best;
+          var bs = 1e9;
+          for (final gt in ownGates) {
+            if (e.hasWp && gt.x == e.wpX && gt.y == e.wpY) continue;
+            final sc = _d(e.x, e.y, gt.x, gt.y) + _d(gt.x, gt.y, goal.x, goal.y);
+            if (sc < bs) {
+              bs = sc;
+              best = gt;
+            }
+          }
+          if (best != null) {
+            e.hasWp = true;
+            e.wpX = best.x;
+            e.wpY = best.y;
+            e.blockT = 0;
+          }
+        }
+        continue;
+      }
       if (e.blockT > 0.8 &&
           e.blockedBy >= 0 &&
+          !ownBlock &&
           e.team != Team.nature &&
           e.kind != UnitKind.sheep &&
           e.kind != UnitKind.priest &&
@@ -1508,6 +1622,7 @@ class Game {
           e.targetId = w.id;
           e.hasDest = keep || e.hasDest;
           e.blockT = 0;
+          e.hasWp = false;
         }
       }
     }
@@ -1680,6 +1795,18 @@ class Game {
   // ------------------------------------------------------------ birimler
 
   bool _moveToward(Unit u, double tx, double ty, double dt, double stop) {
+    if (u.hasWp) {
+      if (_d(u.x, u.y, u.wpX, u.wpY) < 8) {
+        u.hasWp = false;
+      } else {
+        _stepToward(u, u.wpX, u.wpY, dt, 2);
+        return false;
+      }
+    }
+    return _stepToward(u, tx, ty, dt, stop);
+  }
+
+  bool _stepToward(Unit u, double tx, double ty, double dt, double stop) {
     final dx = tx - u.x, dy = ty - u.y;
     final d = sqrt(dx * dx + dy * dy);
     if (d <= stop) return true;
