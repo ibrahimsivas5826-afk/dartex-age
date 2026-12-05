@@ -197,9 +197,9 @@ class IntroPainter extends CustomPainter {
     canvas.drawPath(far, _p(lerp(const Color(0xFF0E0F22), const Color(0xFF6A4A6E))));
     // kale yükseliyor
     final rise = Curves.easeOutCubic.transform(_s(t, 0.2, 0.62));
-    final cs = h * 0.0042;
+    final cs = h * 0.0019;
     canvas.save();
-    canvas.translate(w * 0.5, h * 0.9 + (1 - rise) * h * 0.55);
+    canvas.translate(w * 0.5, h * 0.88 + (1 - rise) * h * 0.5);
     canvas.scale(cs);
     _castle(canvas, dawn);
     canvas.restore();
