@@ -39,7 +39,57 @@ enum BuildKind {
   wall,
   castle,
   gate,
-  wonder
+  wonder,
+  archery,
+  stable,
+  lumber,
+  mine,
+  mill
+}
+
+/// Bu bina hangi kaynağı kabul eder (toplayıcılar buraya bırakır)?
+bool acceptsRes(BuildKind k, ResType r) {
+  switch (k) {
+    case BuildKind.hearth:
+    case BuildKind.storage:
+      return true;
+    case BuildKind.lumber:
+      return r == ResType.wood;
+    case BuildKind.mine:
+      return r == ResType.gold || r == ResType.stone;
+    case BuildKind.mill:
+      return r == ResType.food;
+    default:
+      return false;
+  }
+}
+
+/// Bu binada hangi birimler yetişir?
+List<UnitKind> trainsAt(BuildKind k) {
+  switch (k) {
+    case BuildKind.hearth:
+      return const [UnitKind.villager];
+    case BuildKind.tent:
+      return const [UnitKind.spearman, UnitKind.ram];
+    case BuildKind.archery:
+      return const [UnitKind.archer];
+    case BuildKind.stable:
+      return const [UnitKind.scout, UnitKind.horseman];
+    case BuildKind.castle:
+      return const [UnitKind.guard, UnitKind.trebuchet];
+    case BuildKind.temple:
+      return const [UnitKind.priest];
+    default:
+      return const [];
+  }
+}
+
+/// Birimin yetiştiği bina
+BuildKind trainBuilding(UnitKind u) {
+  for (final k in BuildKind.values) {
+    if (trainsAt(k).contains(u)) return k;
+  }
+  return BuildKind.tent;
 }
 
 bool isWall(BuildKind k) =>
@@ -246,7 +296,7 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.hearth: BuildStats('Ocak', 70, 700, 30, 0, 0, 1, 5),
   BuildKind.hut: BuildStats('Kulübe', 40, 160, 14, 30, 0, 1, 5),
   BuildKind.storage: BuildStats('Depo', 44, 220, 16, 40, 0, 1, 0),
-  BuildKind.tent: BuildStats('Savaş Çadırı', 54, 350, 25, 120, 0, 1, 0),
+  BuildKind.tent: BuildStats('Kışla', 54, 350, 25, 120, 0, 1, 0),
   BuildKind.farm: BuildStats('Tarla', 50, 120, 12, 60, 0, 2, 0),
   BuildKind.tower: BuildStats('Gözcü Kulesi', 40, 450, 30, 80, 80, 3, 0),
   BuildKind.smith: BuildStats('Demirci', 48, 300, 22, 100, 0, 2, 0),
@@ -257,6 +307,11 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.castle: BuildStats('Kale', 84, 3000, 70, 150, 450, 3, 10),
   BuildKind.gate: BuildStats('Kapı', 24, 1000, 6, 0, 0, 1, 0),
   BuildKind.wonder: BuildStats('Anıt', 110, 5000, 120, 1000, 1000, 4, 0),
+  BuildKind.archery: BuildStats('Okçu Alanı', 54, 350, 25, 150, 0, 2, 0),
+  BuildKind.stable: BuildStats('Ahır', 56, 350, 25, 150, 0, 2, 0),
+  BuildKind.lumber: BuildStats('Kereste Kampı', 42, 220, 14, 50, 0, 1, 0),
+  BuildKind.mine: BuildStats('Maden Kampı', 42, 220, 14, 50, 0, 1, 0),
+  BuildKind.mill: BuildStats('Değirmen', 46, 260, 16, 60, 0, 1, 0),
 };
 
 class Entity {
@@ -1217,7 +1272,7 @@ class Game {
           !e.dead &&
           e.built &&
           e.team == u.team &&
-          (e.kind == BuildKind.hearth || e.kind == BuildKind.storage)) {
+          acceptsRes(e.kind, u.cargoType)) {
         final d = _dist(u, e);
         if (d < bd) {
           bd = d;
@@ -1337,24 +1392,8 @@ class Game {
     final f = fac[t]!;
     final s = unitStats[k]!;
     if (!b.built || b.dead) return 'Bina henüz hazır değil';
-    if (k == UnitKind.villager && b.kind != BuildKind.hearth) {
-      return 'İnsanlar Ocak\'ta üretilir';
-    }
-    if (k == UnitKind.trebuchet && b.kind != BuildKind.castle) {
-      return 'Mancınık Kale\'de yapılır';
-    }
-    if (k == UnitKind.guard && b.kind != BuildKind.castle) {
-      return 'Muhafız Kale\'de yetişir';
-    }
-    if (k == UnitKind.priest && b.kind != BuildKind.temple) {
-      return 'Din Adamı İbadethane\'de yetişir';
-    }
-    if (k != UnitKind.villager &&
-        k != UnitKind.priest &&
-        k != UnitKind.guard &&
-        k != UnitKind.trebuchet &&
-        b.kind != BuildKind.tent) {
-      return 'Askerler Savaş Çadırı\'nda üretilir';
+    if (!trainsAt(b.kind).contains(k)) {
+      return '${s.name}: ${buildStats[trainBuilding(k)]!.name} binasında yetişir';
     }
     if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
     if (f.food < s.food) return 'Yeterli yiyecek yok';
@@ -1908,7 +1947,7 @@ class Game {
             e.team == u.team &&
             e.built &&
             !e.dead &&
-            (e.kind == BuildKind.hearth || e.kind == BuildKind.storage)) {
+            acceptsRes(e.kind, u.cargoType)) {
           final d = _dist(u, e);
           if (d < bd) {
             bd = d;
@@ -3024,7 +3063,7 @@ class Game {
     _botTimer = 0;
     final f = fac[Team.enemy]!;
     Building? hearth;
-    final tents = <Building>[];
+    final tents = <Building>[]; // asker üreten binalar (kışla, okçu alanı, ahır)
     final pending = <BuildKind, int>{};
     final built = <BuildKind, int>{};
     final damaged = <Building>[];
@@ -3036,7 +3075,10 @@ class Game {
         final m = e.built ? built : pending;
         m[e.kind] = (m[e.kind] ?? 0) + 1;
         if (e.kind == BuildKind.hearth && e.built) hearth = e;
-        if (e.kind == BuildKind.tent && e.built) tents.add(e);
+        if ((e.kind == BuildKind.tent || e.kind == BuildKind.archery || e.kind == BuildKind.stable) &&
+            e.built) {
+          tents.add(e);
+        }
         if (e.built && e.hp < e.maxHp * 0.7 && !isWall(e.kind)) damaged.add(e);
       } else if (e is Unit) {
         if (isAnimal(e.kind)) continue;
@@ -3235,13 +3277,18 @@ class Game {
           f.age >= 4 && trebs < 2 && rng.nextBool() ? UnitKind.trebuchet : UnitKind.guard);
     }
 
-    var wantTents = _smart == 2 && f.age >= 3 ? 2 : 1;
-    if (_smart >= 1 && f.age >= 2 && f.food > 900 && f.wood > 500) wantTents++;
-    if (has(BuildKind.tent) < wantTents &&
-        (pending[BuildKind.tent] ?? 0) == 0 &&
-        vills.length >= 6 &&
-        time > cfg.firstAttack * 0.5) {
-      _botBuild(BuildKind.tent, hearth, vills);
+    // askeri binalar: kışla, sonra okçu alanı (2. çağ) ve ahır (3. çağ)
+    if (vills.length >= 6 && time > cfg.firstAttack * 0.5 && !saving) {
+      final rich = _smart >= 1 && f.food > 900 && f.wood > 500;
+      if (has(BuildKind.tent) < (rich ? 2 : 1) && (pending[BuildKind.tent] ?? 0) == 0) {
+        _botBuild(BuildKind.tent, hearth, vills);
+      } else if (f.age >= 2 && has(BuildKind.archery) == 0) {
+        _botBuild(BuildKind.archery, hearth, vills);
+      } else if (f.age >= 3 && has(BuildKind.stable) == 0) {
+        _botBuild(BuildKind.stable, hearth, vills);
+      } else if (_smart == 2 && f.age >= 3 && rich && has(BuildKind.archery) < 2) {
+        _botBuild(BuildKind.archery, hearth, vills);
+      }
     }
 
     if (f.age == 1 && vills.length >= cfg.vills - 2 && time > cfg.age2) {
@@ -3269,7 +3316,10 @@ class Game {
 
     if (!saving) {
       for (final tent in tents) {
-        if (tent.queue.length < 2) train(Team.enemy, tent, _botPickUnit(f));
+        if (tent.queue.length < 2) {
+          final k = _botPickUnit(f, tent.kind);
+          if (k != null) train(Team.enemy, tent, k);
+        }
       }
     }
 
@@ -3294,10 +3344,12 @@ class Game {
   }
 
   /// Oyuncunun ordusuna göre karşı birlik seçer.
-  UnitKind _botPickUnit(Faction f) {
+  UnitKind? _botPickUnit(Faction f, BuildKind at) {
+    final hasArch = findBuilding(Team.enemy, BuildKind.archery)?.built ?? false;
+    final hasStable = findBuilding(Team.enemy, BuildKind.stable)?.built ?? false;
     final w = <UnitKind, double>{UnitKind.spearman: 1.0};
-    if (f.age >= 2) w[UnitKind.archer] = 1.0;
-    if (f.age >= 3) w[UnitKind.horseman] = 1.0;
+    if (f.age >= 2 && hasArch) w[UnitKind.archer] = 1.0;
+    if (f.age >= 3 && hasStable) w[UnitKind.horseman] = 1.0;
     if (_smart >= 1) {
       var cav = 0, spear = 0, arch = 0, inf = 0, bld = 0;
       for (final e in ents.values) {
@@ -3338,7 +3390,9 @@ class Game {
     }
     // altın yetmiyorsa altınsız birlik
     w.removeWhere((k, _) => f.gold < unitStats[k]!.gold + 20 && unitStats[k]!.gold > 0);
-    if (w.isEmpty) return UnitKind.spearman;
+    // bu bina neyi yetiştiriyorsa ondan seç
+    w.removeWhere((k, _) => !trainsAt(at).contains(k));
+    if (w.isEmpty) return at == BuildKind.tent ? UnitKind.spearman : null;
     final tot = w.values.fold(0.0, (a, b) => a + b);
     var r = rng.nextDouble() * tot;
     for (final e in w.entries) {
@@ -3507,6 +3561,9 @@ class Game {
         if (isWall(e.kind)) continue;
         switch (e.kind) {
           case BuildKind.storage:
+          case BuildKind.lumber:
+          case BuildKind.mine:
+          case BuildKind.mill:
           case BuildKind.farm:
           case BuildKind.hut:
           case BuildKind.market:
@@ -3516,6 +3573,8 @@ class Game {
             score = siege ? 320 : 120;
             break;
           case BuildKind.tent:
+          case BuildKind.archery:
+          case BuildKind.stable:
           case BuildKind.smith:
           case BuildKind.temple:
             score = 150;
@@ -3613,13 +3672,21 @@ class Game {
   }
 
   void _botCamps(List<Unit> vills, Faction f, Map<BuildKind, int> pending) {
-    if ((pending[BuildKind.storage] ?? 0) > 0 || f.wood < 60) return;
+    if ((pending[BuildKind.lumber] ?? 0) + (pending[BuildKind.mine] ?? 0) + (pending[BuildKind.mill] ?? 0) > 0 ||
+        f.wood < 60) {
+      return;
+    }
     var camps = 0;
     for (final e in ents.values) {
-      if (e is Building && e.team == Team.enemy && !e.dead && e.kind == BuildKind.storage) camps++;
+      if (e is Building &&
+          e.team == Team.enemy &&
+          !e.dead &&
+          (e.kind == BuildKind.lumber || e.kind == BuildKind.mine || e.kind == BuildKind.mill)) {
+        camps++;
+      }
     }
-    if (camps >= (_smart == 0 ? 2 : 5)) return;
-    for (final t in [ResType.wood, ResType.gold, ResType.stone]) {
+    if (camps >= (_smart == 0 ? 3 : 7)) return;
+    for (final t in [ResType.wood, ResType.gold, ResType.stone, ResType.food]) {
       var n = 0;
       var sx = 0.0, sy = 0.0;
       for (final v in vills) {
@@ -3628,14 +3695,17 @@ class Game {
         final r = ents[v.targetId];
         if (r == null) continue;
         final d = _nearestDropoff(v);
-        if (d == null || _dist(d, r) > 240) {
+        if (d == null || _dist(d, r) > (t == ResType.food ? 200 : 240)) {
           n++;
           sx += r.x;
           sy += r.y;
         }
       }
       if (n >= 3) {
-        _botBuildAt(BuildKind.storage, sx / n, sy / n, vills, near: 40);
+        final k = t == ResType.wood
+            ? BuildKind.lumber
+            : (t == ResType.food ? BuildKind.mill : BuildKind.mine);
+        _botBuildAt(k, sx / n, sy / n, vills, near: 40);
         return;
       }
     }

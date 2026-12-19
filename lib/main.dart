@@ -144,16 +144,17 @@ class _MenuPageState extends State<MenuPage> {
             '• Boş yere dokun: seçili birimler oraya yürür.\n'
             '• Düşmana dokun: seçili birimler saldırır.\n'
             '• Ocak\'a dokun: yeni insan üret veya çağ atla.\n'
-            '• İnsan seçiliyken alttan Kulübe, Depo, Savaş Çadırı kur. '
+            '• İnsan seçiliyken alttaki sekmelerden bina kur: Ekonomi (Kulübe, Kereste Kampı, Maden Kampı, Değirmen, Tarla...), Askeri (Kışla, Okçu Alanı, Ahır...), Savunma (duvar, kule, kale). '
             'Yeri seçmek için haritayı kaydır, ortadaki işaret binanın yeri olur, sonra "İnşa Et"e bas.\n'
-            '• Savaş Çadırı\'nda Mızraklı, Okçu, Atlı ve Koçbaşı üretilir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
+            '• Kışla\'da Mızraklı ve Koçbaşı, Okçu Alanı\'nda Okçu, Ahır\'da Keşif Atlısı ve Atlı yetişir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
+            '• Odunu Kereste Kampı\'na, altın ve taşı Maden Kampı\'na, yiyeceği Değirmen\'e bırakırlar (Ocak hepsini alır). Kampları kaynağın yanına kur.\n'
             '• Binan hasar alırsa köylüleri seçip binaya dokun: çekiçle tamir ederler (biraz odun harcar).\n'
             '• İbadethane (Tarım Çağı) yakınındaki yaralı askerleri ve köylüleri iyileştirir.\n'
             '• İbadethane\'de Din Adamı yetiştir: ordunla birlikte gezer, yanındaki yaralılara can verir. Savaşmaz, onu koru!\n'
             '• Geyiklere dokunarak avla: ölen geyik et bırakır, köylüler toplar. Kurtlara dikkat, köylülere saldırırlar!\n'
             '• Demirci\'de toplama hızını, asker canını ve saldırısını artıran geliştirmeler yapılır.\n'
             '• Nüfus dolunca Kulübe yap.\n'
-            '• Ocak\'ı veya Savaş Çadırı\'nı seçip haritaya dokun: yeni çıkan birimler bayrağın olduğu yere gider. Ağaca veya madene dokunursan yeni köylüler orada çalışmaya başlar.\n'
+            '• Ocak\'ı veya asker binasını seçip haritaya dokun: yeni çıkan birimler bayrağın olduğu yere gider. Ağaca veya madene dokunursan yeni köylüler orada çalışmaya başlar.\n'
             '• Başlangıçta 3 köylün, 1 Keşif Atlın ve 4 koyunun var. Koyunlara köylüyle dokun: kesilir, köylüler eti toplar. Keşif Atlısı ile haritayı keşfet.\n'
             '• Düşman köyüne saldırınca köylülerin "Alarm" ile Ocak\'a sığınır. İçerideki her 2 köylü Ocak\'ın attığı oka 1 ok ekler. Tehlike geçince "Alarmı Kapat".\n'
             '• Ocak\'ta Dokuma (köylü canı) ve El Arabası (daha çok taşıma, daha hızlı yürüme) geliştir.\n'
@@ -297,6 +298,37 @@ class _GamePageState extends State<GamePage>
   int _demolishArm = -1;
   Offset? wallStart;
   bool paused = false;
+  int _buildTab = 0;
+  static const List<List<String>> _buildTabs = [
+    ['🌾', 'Ekonomi'],
+    ['⚔️', 'Askeri'],
+    ['🏰', 'Savunma'],
+  ];
+  static const List<List<BuildKind>> _buildLists = [
+    [
+      BuildKind.hut,
+      BuildKind.lumber,
+      BuildKind.mine,
+      BuildKind.mill,
+      BuildKind.farm,
+      BuildKind.market,
+      BuildKind.smith,
+      BuildKind.wonder,
+    ],
+    [
+      BuildKind.tent,
+      BuildKind.archery,
+      BuildKind.stable,
+      BuildKind.temple,
+      BuildKind.castle,
+    ],
+    [
+      BuildKind.palisade,
+      BuildKind.wall,
+      BuildKind.tower,
+      BuildKind.castle,
+    ],
+  ];
   Offset? boxA, boxB;
 
   @override
@@ -555,7 +587,7 @@ class _GamePageState extends State<GamePage>
     if (units.isEmpty &&
         sb != null &&
         sb.built &&
-        (sb.kind == BuildKind.hearth || sb.kind == BuildKind.tent) &&
+        trainsAt(sb.kind).isNotEmpty &&
         (hit == null || hit is ResNode)) {
       sb.hasRally = true;
       sb.rallyX = wp.dx;
@@ -1108,14 +1140,9 @@ class _GamePageState extends State<GamePage>
           if (ti.at != BuildKind.hearth) continue;
           acts.add(_techAct(b, k));
         }
-      } else if (b.built && b.kind == BuildKind.tent) {
-        for (final k in [
-          UnitKind.spearman,
-          UnitKind.archer,
-          UnitKind.scout,
-          UnitKind.horseman,
-          UnitKind.ram,
-        ]) {
+      } else if (b.built &&
+          (b.kind == BuildKind.tent || b.kind == BuildKind.archery || b.kind == BuildKind.stable)) {
+        for (final k in trainsAt(b.kind)) {
           final st = unitStats[k]!;
           final ageOk = f.age >= st.minAge;
           acts.add(_act(st.name, ageOk ? _costStr(food: st.food, wood: st.wood, gold: st.gold) : 'Çağ ${st.minAge}',
@@ -1222,7 +1249,7 @@ class _GamePageState extends State<GamePage>
       } else if (b.built && b.kind == BuildKind.hearth && b.alarm) {
         info = 'Alarm: ${b.garrison.length} köylü içeride, ${1 + b.garrison.length ~/ 2} ok atılıyor';
       } else if (b.built &&
-          (b.kind == BuildKind.hearth || b.kind == BuildKind.tent)) {
+          trainsAt(b.kind).isNotEmpty) {
         info = b.hasRally
             ? 'Bayrak: yeni birimler oraya gider. Değiştirmek için haritaya dokun'
             : 'Haritaya dokun: yeni birimlerin gideceği yeri seç';
@@ -1230,6 +1257,12 @@ class _GamePageState extends State<GamePage>
         info = '+5 nüfus';
       } else if (b.kind == BuildKind.storage) {
         info = 'Toplananlar buraya bırakılır';
+      } else if (b.kind == BuildKind.lumber) {
+        info = 'Odunlar buraya bırakılır. Ormanın yanına kur';
+      } else if (b.kind == BuildKind.mine) {
+        info = 'Altın ve taş buraya bırakılır. Madenin yanına kur';
+      } else if (b.kind == BuildKind.mill) {
+        info = 'Yiyecek (meyve, av, tarla, balık) buraya bırakılır';
       } else if (b.kind == BuildKind.farm) {
         info = 'Kalan yiyecek: ${b.amount.floor()}';
       } else if (b.kind == BuildKind.tower) {
@@ -1285,20 +1318,36 @@ class _GamePageState extends State<GamePage>
           '${name != null ? '$name  ' : ''}${parts.join(', ')}';
       final acts = <Widget>[];
       if (nv > 0) {
-        for (final k in [
-          BuildKind.hut,
-          BuildKind.storage,
-          BuildKind.tent,
-          BuildKind.farm,
-          BuildKind.tower,
-          BuildKind.smith,
-          BuildKind.temple,
-          BuildKind.market,
-          BuildKind.palisade,
-          BuildKind.wall,
-          BuildKind.castle,
-          BuildKind.wonder,
-        ]) {
+        // sekmeler: Ekonomi / Askeri / Savunma
+        for (var i = 0; i < _buildTabs.length; i++) {
+          final on = _buildTab == i;
+          acts.add(Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Material(
+              color: on ? const Color(0xFFFFB300) : const Color(0xFF3A3326),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _buildTab = i),
+                child: Container(
+                  width: 78,
+                  height: 58,
+                  alignment: Alignment.center,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_buildTabs[i][0], style: const TextStyle(fontSize: 18)),
+                    Text(_buildTabs[i][1],
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: on ? Colors.black : Colors.white)),
+                  ]),
+                ),
+              ),
+            ),
+          ));
+        }
+        acts.add(const SizedBox(width: 8));
+        for (final k in _buildLists[_buildTab]) {
           final s = buildStats[k]!;
           final ageOk = f.age >= s.minAge;
           final afford = f.wood >= s.wood && f.stone >= s.stone;

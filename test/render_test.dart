@@ -431,7 +431,8 @@ void main() {
         f.stone = 500;
         final eh2 = hearthOf(gc, Team.enemy);
         gc.addBuilding(Team.enemy, BuildKind.tent, eh2.x - 130, eh2.y + 40, built: true);
-        gc.addBuilding(Team.enemy, BuildKind.tent, eh2.x + 40, eh2.y + 130, built: true);
+        gc.addBuilding(Team.enemy, BuildKind.archery, eh2.x + 40, eh2.y + 130, built: true);
+        gc.addBuilding(Team.enemy, BuildKind.stable, eh2.x + 140, eh2.y + 20, built: true);
         for (var i = 0; i < 6; i++) {
           gc.addBuilding(Team.enemy, BuildKind.hut, eh2.x - 200 + i * 45, eh2.y - 170, built: true);
         }
@@ -491,28 +492,32 @@ void main() {
       revealAll(gv);
       await shot('nehir_kose', gv, worldW - 450, worldH - 280, 0.7);
 
-      // 6) nehir haritasında bot (zor) 14 dk: takılan asker var mı?
-      final gw = Game(3, Difficulty.zor, mapType: MapType.river);
-      final pwh = hearthOf(gw, Team.player);
-      pwh.maxHp = 1e8;
-      pwh.hp = 1e8;
-      final lastPos = <int, List<double>>{};
-      var maxStuck = 0;
-      for (var i = 0; i < 10 * 60 * 14; i++) {
-        gw.update(0.1);
-        if (i % 300 == 0) {
-          var stuck = 0;
-          for (final e in gw.ents.values) {
-            if (e is! Unit || e.dead || e.team != Team.enemy || !isSoldier(e.kind)) continue;
-            final lp = lastPos[e.id];
-            final busy = e.state == UState.move || e.state == UState.attackMove || (e.state == UState.attack && !e.working);
-            if (lp != null && busy && (lp[0] - e.x).abs() + (lp[1] - e.y).abs() < 10) stuck++;
-            lastPos[e.id] = [e.x, e.y];
+      // 6) her harita türünde bot (zor) 11 dk: takılan ya da köşeye sıkışan asker var mı?
+      for (final mt in MapType.values) {
+        final gw = Game(3, Difficulty.zor, mapType: mt);
+        final pwh = hearthOf(gw, Team.player);
+        pwh.maxHp = 1e8;
+        pwh.hp = 1e8;
+        final lastPos = <int, List<double>>{};
+        var maxStuck = 0, maxEdge = 0;
+        for (var i = 0; i < 10 * 60 * 11; i++) {
+          gw.update(0.1);
+          if (i % 300 == 0) {
+            var stuck = 0, edge = 0;
+            for (final e in gw.ents.values) {
+              if (e is! Unit || e.dead || e.team != Team.enemy || !isSoldier(e.kind)) continue;
+              final lp = lastPos[e.id];
+              final busy = e.state == UState.move || e.state == UState.attackMove || (e.state == UState.attack && !e.working);
+              if (lp != null && busy && (lp[0] - e.x).abs() + (lp[1] - e.y).abs() < 10) stuck++;
+              if (e.x < 60 || e.y < 60 || e.x > worldW - 60 || e.y > worldH - 60) edge++;
+              lastPos[e.id] = [e.x, e.y];
+            }
+            maxStuck = max(maxStuck, stuck);
+            maxEdge = max(maxEdge, edge);
           }
-          maxStuck = max(maxStuck, stuck);
         }
+        log('HARITA ${mt.name} BOT: saldiri ${gw.botAttacks}, en fazla takili $maxStuck, kenarda $maxEdge | ${kinds(gw, Team.enemy)} | ${blds(gw, Team.enemy)}');
       }
-      log('NEHIR BOT: saldiri ${gw.botAttacks}, en fazla takili asker $maxStuck, birlikler: ${kinds(gw, Team.enemy)}');
 
       // 4) köy savunması: oyuncu askerleri rakip köylülere gidiyor
       final gd = Game(14, Difficulty.orta);

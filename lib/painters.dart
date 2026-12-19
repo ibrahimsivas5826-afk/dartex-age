@@ -1694,6 +1694,179 @@ class WorldPainter extends CustomPainter {
         }
         c.drawRect(Rect.fromLTWH(x - 12, y + 9, 24, 2), _p(col));
         break;
+      case BuildKind.archery:
+        _shadow(c, x + 5, y + 20, 70, 18);
+        // açık atış alanı: çit, iki hedef tahtası, küçük sundurma
+        final fence = _stroke(const Color(0xFF6D4C2F), 2.2);
+        c.drawLine(Offset(x - 30, y + 14), Offset(x + 30, y + 14), fence);
+        c.drawLine(Offset(x - 30, y + 8), Offset(x + 30, y + 8), fence);
+        for (var i = 0; i < 5; i++) {
+          c.drawLine(Offset(x - 30 + i * 15, y + 4), Offset(x - 30 + i * 15, y + 17), fence);
+        }
+        if (age >= 2) _foundation(c, x - 12, y + 3, 34);
+        c.drawRect(Rect.fromLTWH(x - 28, y - 16, 32, 20), _p(age >= 3 ? const Color(0xFF9E8E78) : const Color(0xFF8D6E4A)));
+        final ar = Path()
+          ..moveTo(x - 32, y - 14)
+          ..lineTo(x - 12, y - 30)
+          ..lineTo(x + 8, y - 14)
+          ..close();
+        c.drawPath(ar, _p(age == 1 ? const Color(0xFFB08A4A) : _roofCols[age]));
+        c.drawPath(ar, _stroke(_roofLines[age], 1.2));
+        c.drawRect(Rect.fromLTWH(x - 16, y - 6, 8, 10), _p(const Color(0xFF2B1D10)));
+        for (final o in [const Offset(16, -10), const Offset(26, 2)]) {
+          final tc = Offset(x + o.dx, y + o.dy);
+          c.drawLine(tc + const Offset(-4, 8), tc + const Offset(-1, 0), _stroke(const Color(0xFF5D4027), 2));
+          c.drawLine(tc + const Offset(4, 8), tc + const Offset(1, 0), _stroke(const Color(0xFF5D4027), 2));
+          c.drawCircle(tc, 7, _p(const Color(0xFFF5F0E1)));
+          c.drawCircle(tc, 5, _p(const Color(0xFFD32F2F)));
+          c.drawCircle(tc, 3, _p(const Color(0xFFF5F0E1)));
+          c.drawCircle(tc, 1.4, _p(const Color(0xFFD32F2F)));
+        }
+        // saplanmış ok
+        c.drawLine(Offset(x + 13, y - 12), Offset(x + 5, y - 16), _stroke(const Color(0xFF4E342E), 1.2));
+        c.drawRect(Rect.fromLTWH(x - 30, y - 15, 36, 2), _p(col));
+        break;
+      case BuildKind.stable:
+        _shadow(c, x + 5, y + 20, 74, 20);
+        if (age >= 2) _foundation(c, x, y + 15, 60);
+        final wallCol = age >= 3 ? const Color(0xFFA1887F) : const Color(0xFF8D6E4A);
+        c.drawRect(Rect.fromLTWH(x - 28, y - 12, 56, 26), _p(wallCol));
+        for (var i = 0; i < 6; i++) {
+          c.drawLine(Offset(x - 28, y - 8 + i * 4.0), Offset(x + 28, y - 8 + i * 4.0),
+              _stroke(const Color(0x33000000), 0.8));
+        }
+        final br = Path()
+          ..moveTo(x - 33, y - 10)
+          ..lineTo(x - 18, y - 32)
+          ..lineTo(x + 18, y - 32)
+          ..lineTo(x + 33, y - 10)
+          ..close();
+        c.drawPath(br, _p(age == 1 ? const Color(0xFFA0522D) : _roofCols[age]));
+        if (age >= 2) _roofRows(c, br, Rect.fromLTRB(x - 33, y - 32, x + 33, y - 10), age);
+        c.drawPath(br, _stroke(_roofLines[age], 1.2));
+        // iki ahır kapısı ve at başı
+        for (final dx in [-14.0, 6.0]) {
+          final d = Rect.fromLTWH(x + dx, y - 2, 10, 16);
+          c.drawRect(d, _p(const Color(0xFF3E2A18)));
+          c.drawLine(d.topLeft, d.bottomRight, _stroke(const Color(0xFF6D4C2F), 1.2));
+          c.drawLine(d.topRight, d.bottomLeft, _stroke(const Color(0xFF6D4C2F), 1.2));
+        }
+        final hh = Offset(x + 11, y + 1);
+        c.drawOval(Rect.fromCenter(center: hh, width: 6, height: 9), _p(const Color(0xFF6D4C41)));
+        c.drawOval(Rect.fromCenter(center: hh + const Offset(1, 4), width: 4.5, height: 4), _p(const Color(0xFF4E342E)));
+        // saman balyası
+        c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x + 26, y + 6, 13, 9), const Radius.circular(2)),
+            _p(const Color(0xFFE0C068)));
+        c.drawLine(Offset(x + 29, y + 6), Offset(x + 29, y + 15), _stroke(const Color(0xFFB89A40), 1));
+        c.drawLine(Offset(x + 35, y + 6), Offset(x + 35, y + 15), _stroke(const Color(0xFFB89A40), 1));
+        c.drawRect(Rect.fromLTWH(x - 30, y - 11, 60, 2), _p(col));
+        break;
+      case BuildKind.lumber:
+        _shadow(c, x + 4, y + 16, 54, 16);
+        // sundurma + kütük yığını + balta
+        for (final px in [-20.0, 20.0]) {
+          c.drawLine(Offset(x + px, y + 10), Offset(x + px, y - 16), _stroke(const Color(0xFF5D4027), 2.4));
+        }
+        final lr = Path()
+          ..moveTo(x - 26, y - 14)
+          ..lineTo(x - 16, y - 26)
+          ..lineTo(x + 16, y - 26)
+          ..lineTo(x + 26, y - 14)
+          ..close();
+        c.drawPath(lr, _p(age == 1 ? const Color(0xFF8D6E4A) : _roofCols[age]));
+        c.drawPath(lr, _stroke(_roofLines[age], 1.2));
+        for (var row = 0; row < 3; row++) {
+          for (var i = 0; i < 4 - row; i++) {
+            final o = Offset(x - 15 + i * 9 + row * 4.5, y + 8 - row * 7.5);
+            c.drawCircle(o, 4.4, _p(const Color(0xFF8B5A2B)));
+            c.drawCircle(o, 2.6, _p(const Color(0xFFD7B98E)));
+            c.drawCircle(o, 0.9, _p(const Color(0xFF8B5A2B)));
+          }
+        }
+        c.drawLine(Offset(x + 18, y + 12), Offset(x + 25, y - 2), _stroke(const Color(0xFF6D4C2F), 2));
+        c.drawPath(
+            Path()
+              ..moveTo(x + 23, y - 3)
+              ..lineTo(x + 30, y - 4)
+              ..lineTo(x + 27, y + 3)
+              ..close(),
+            _p(const Color(0xFFB0BEC5)));
+        c.drawRect(Rect.fromLTWH(x - 24, y - 15, 48, 2), _p(col));
+        break;
+      case BuildKind.mine:
+        _shadow(c, x + 4, y + 16, 54, 16);
+        // maden girişi (kaya) + vagon + kazma
+        final rock = Path()
+          ..moveTo(x - 26, y + 10)
+          ..lineTo(x - 22, y - 12)
+          ..lineTo(x - 6, y - 22)
+          ..lineTo(x + 10, y - 18)
+          ..lineTo(x + 20, y - 4)
+          ..lineTo(x + 18, y + 10)
+          ..close();
+        c.drawPath(rock, _p(const Color(0xFF8A8F96)));
+        c.drawPath(rock, _stroke(const Color(0xFF5F646B), 1.4));
+        final mouth = Path()
+          ..moveTo(x - 14, y + 10)
+          ..lineTo(x - 14, y - 4)
+          ..quadraticBezierTo(x - 5, y - 13, x + 4, y - 4)
+          ..lineTo(x + 4, y + 10)
+          ..close();
+        c.drawPath(mouth, _p(const Color(0xFF1E1A16)));
+        c.drawLine(Offset(x - 15, y + 10), Offset(x - 15, y - 5), _stroke(const Color(0xFF6D4C2F), 2.4));
+        c.drawLine(Offset(x + 5, y + 10), Offset(x + 5, y - 5), _stroke(const Color(0xFF6D4C2F), 2.4));
+        c.drawLine(Offset(x - 17, y - 5), Offset(x + 7, y - 5), _stroke(const Color(0xFF6D4C2F), 2.6));
+        // vagon
+        final cart = Rect.fromLTWH(x + 10, y + 2, 17, 9);
+        c.drawRect(cart, _p(const Color(0xFF6D4C2F)));
+        c.drawCircle(Offset(x + 13, y + 12), 2.5, _p(const Color(0xFF37474F)));
+        c.drawCircle(Offset(x + 24, y + 12), 2.5, _p(const Color(0xFF37474F)));
+        c.drawCircle(Offset(x + 15, y + 1), 3, _p(const Color(0xFFFFD54F)));
+        c.drawCircle(Offset(x + 21, y + 0), 3, _p(const Color(0xFFCFD8DC)));
+        c.drawCircle(Offset(x + 18, y - 2), 2.6, _p(const Color(0xFFFFC107)));
+        c.drawRect(Rect.fromLTWH(x - 24, y - 21, 20, 2), _p(col));
+        break;
+      case BuildKind.mill:
+        _shadow(c, x + 4, y + 18, 58, 18);
+        if (age >= 2) _foundation(c, x, y + 14, 34);
+        // yel değirmeni: gövde + dönen kanatlar
+        final body = Path()
+          ..moveTo(x - 14, y + 14)
+          ..lineTo(x - 9, y - 22)
+          ..lineTo(x + 9, y - 22)
+          ..lineTo(x + 14, y + 14)
+          ..close();
+        c.drawPath(body, _p(age >= 3 ? const Color(0xFFD7CCC8) : const Color(0xFFBCA27A)));
+        c.drawPath(body, _stroke(const Color(0xFF6D4C2F), 1.2));
+        final cap = Path()
+          ..moveTo(x - 12, y - 21)
+          ..lineTo(x, y - 33)
+          ..lineTo(x + 12, y - 21)
+          ..close();
+        c.drawPath(cap, _p(age == 1 ? const Color(0xFF8D6E4A) : _roofCols[age]));
+        c.drawRect(Rect.fromLTWH(x - 4, y + 2, 8, 12), _p(const Color(0xFF3E2A18)));
+        final hub = Offset(x, y - 16);
+        final rot = t * 1.4 + x * 0.01;
+        for (var i = 0; i < 4; i++) {
+          final a = rot + i * pi / 2;
+          final tip = hub + Offset(cos(a) * 26, sin(a) * 26);
+          c.drawLine(hub, tip, _stroke(const Color(0xFF5D4027), 2));
+          final nx = -sin(a), ny = cos(a);
+          final sail = Path()
+            ..moveTo(hub.dx + cos(a) * 8, hub.dy + sin(a) * 8)
+            ..lineTo(tip.dx, tip.dy)
+            ..lineTo(tip.dx + nx * 7, tip.dy + ny * 7)
+            ..lineTo(hub.dx + cos(a) * 8 + nx * 7, hub.dy + sin(a) * 8 + ny * 7)
+            ..close();
+          c.drawPath(sail, _p(const Color(0xDDF5F0E1)));
+          c.drawPath(sail, _stroke(const Color(0xFF8D6E4A), 0.8));
+        }
+        c.drawCircle(hub, 3, _p(const Color(0xFF4E342E)));
+        // un çuvalları
+        c.drawOval(Rect.fromLTWH(x + 14, y + 4, 9, 11), _p(const Color(0xFFE8DCC0)));
+        c.drawOval(Rect.fromLTWH(x - 24, y + 6, 9, 10), _p(const Color(0xFFE8DCC0)));
+        c.drawRect(Rect.fromLTWH(x - 12, y - 6, 24, 2), _p(col));
+        break;
       case BuildKind.wonder:
         _shadow(c, x + 10, y + 46, 150, 40);
         final steps = [
