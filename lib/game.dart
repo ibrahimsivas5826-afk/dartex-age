@@ -445,7 +445,6 @@ class Game {
   int _botWave = 6;
   int _botPal = 0;
   int _botStone = 0;
-  int _botGates = 0;
   final Difficulty diff;
   final MapType mapType;
   /// Oyun hızı çarpanı (oyun kurarken seçilir).
@@ -3058,7 +3057,7 @@ class Game {
 
     if ((pending[BuildKind.hut] ?? 0) == 0 &&
         f.pop + 4 >= f.popCap &&
-        f.popCap < (_smart == 2 ? 90 : 60) &&
+        f.popCap < 60 &&
         vills.isNotEmpty) {
       _botBuild(BuildKind.hut, hearth, vills);
     }
@@ -3146,7 +3145,8 @@ class Game {
           f.age >= 4 && trebs < 2 && rng.nextBool() ? UnitKind.trebuchet : UnitKind.guard);
     }
 
-    final wantTents = _smart == 2 && f.age >= 3 ? 2 : 1;
+    var wantTents = _smart == 2 && f.age >= 3 ? 2 : 1;
+    if (_smart >= 1 && f.age >= 2 && f.food > 900 && f.wood > 500) wantTents++;
     if (has(BuildKind.tent) < wantTents &&
         (pending[BuildKind.tent] ?? 0) == 0 &&
         vills.length >= 6 &&
@@ -3343,10 +3343,25 @@ class Game {
           theirs += e.kind == BuildKind.castle ? 9000 : 3000;
         }
       }
-      if (fightN < _botLaunchN * 0.45 && ours < theirs * 0.6) {
+      if ((fightN < _botLaunchN * 0.8 && ours < theirs * 0.45) ||
+          (fightN < _botLaunchN * 0.45 && ours < theirs * 0.7)) {
         botRetreats++;
         _botRecall('Karşı kabile geri çekiliyor!');
         return;
+      }
+    }
+    // takviye: evde bekleyen fazla askerler orduya katılır (savunma için birkaç kişi kalır)
+    if (_smart >= 1) {
+      final keep = _smart == 2 ? 3 : 4;
+      final idleHome = fighters
+          .where((m) => !_botArmy.contains(m.id) && m.state == UState.idle)
+          .toList();
+      if (idleHome.length > keep + 2) {
+        final tgt0 = ents[_botTargetId];
+        for (final m in idleHome.skip(keep)) {
+          _botArmy.add(m.id);
+          orderAttackMove(m, tgt0?.x ?? cx, tgt0?.y ?? cy);
+        }
       }
     }
     // hedef yıkıldıysa veya herkes boştaysa sıradaki hedef

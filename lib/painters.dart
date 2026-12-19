@@ -141,14 +141,6 @@ class WorldPainter extends CustomPainter {
             ..color = r.nextBool() ? const Color(0x2A2C4E18) : const Color(0x22C8E08A)
             ..strokeWidth = 3.2);
     }
-    for (var i = 0; i < (worldW * worldH / 260000).round(); i++) {
-      final cx = r.nextDouble() * worldW, cy = r.nextDouble() * worldH;
-      final col = [const Color(0x55FFE36E), const Color(0x55F2F2F2), const Color(0x45C77DFF)][r.nextInt(3)];
-      for (var k = 0; k < 30; k++) {
-        final a = r.nextDouble() * 2 * pi, d = r.nextDouble() * 70;
-        c.drawCircle(Offset(cx + cos(a) * d, cy + sin(a) * d * 0.7), 5, Paint()..color = col);
-      }
-    }
     final dirt = Paint()
       ..color = const Color(0x55957249)
       ..style = PaintingStyle.stroke
@@ -436,6 +428,7 @@ class WorldPainter extends CustomPainter {
 
   static Game? _waterFor;
   static ui.Image? _waterImg;
+  static ui.Image? _foamImg;
 
   ui.Image _bakeWater() {
     const sc = 0.5;
@@ -443,9 +436,6 @@ class WorldPainter extends CustomPainter {
     final c = Canvas(rec);
     c.scale(sc);
     const n = Game.gridN;
-    final sand = Paint()
-      ..color = const Color(0xFFD9C38F)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     final shallow = Paint()
       ..color = const Color(0xFF4F9AB8)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
@@ -486,6 +476,24 @@ class WorldPainter extends CustomPainter {
     final pic = rec.endRecording();
     final img = pic.toImageSync((worldW * sc).round(), (worldH * sc).round());
     pic.dispose();
+    // kıyı köpüğü: su alanının kenarındaki ince beyaz şerit
+    final rec2 = ui.PictureRecorder();
+    final c2 = Canvas(rec2);
+    c2.scale(sc);
+    c2.saveLayer(null, Paint());
+    c2.drawPath(all, Paint()..color = const Color(0xFFFFFFFF));
+    c2.drawPath(
+        all,
+        Paint()
+          ..blendMode = BlendMode.dstOut
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5)
+          ..color = const Color(0xFFFFFFFF)
+          ..style = PaintingStyle.fill);
+    c2.restore();
+    final pic2 = rec2.endRecording();
+    _foamImg?.dispose();
+    _foamImg = pic2.toImageSync((worldW * sc).round(), (worldH * sc).round());
+    pic2.dispose();
     return img;
   }
 
@@ -507,6 +515,22 @@ class WorldPainter extends CustomPainter {
     if (wi == null) return;
     c.drawImageRect(wi, Rect.fromLTWH(0, 0, wi.width.toDouble(), wi.height.toDouble()),
         Rect.fromLTWH(0, 0, worldW, worldH), Paint()..filterQuality = FilterQuality.medium);
+    final fo = _foamImg;
+    if (fo != null) {
+      final src = Rect.fromLTWH(0, 0, fo.width.toDouble(), fo.height.toDouble());
+      for (var k = 0; k < 2; k++) {
+        final ph = (t * 0.22 + k * 0.5) % 1.0;
+        final a = (sin(ph * pi) * 150).round();
+        final grow = ph * 7;
+        c.drawImageRect(
+            fo,
+            src,
+            Rect.fromLTWH(-grow, -grow, worldW + grow * 2, worldH + grow * 2),
+            Paint()
+              ..filterQuality = FilterQuality.medium
+              ..colorFilter = ColorFilter.mode(Color.fromARGB(a, 255, 255, 255), BlendMode.modulate));
+      }
+    }
     // dalgacıklar
     const n = Game.gridN;
     final c0 = (view.left / wallSeg).floor().clamp(0, n - 1);
@@ -524,28 +548,12 @@ class WorldPainter extends CustomPainter {
             _stroke(Color.fromARGB(a, 220, 240, 255), 1.2));
       }
     }
-    // kıyı köpüğü ve güneş parıltısı
+    // güneş parıltısı
     bool w(int x, int y) => x >= 0 && y >= 0 && x < n && y < n && g.water[y * n + x] == 1;
-    final foam = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round;
     for (var y = r0; y <= r1; y++) {
       for (var x = c0; x <= c1; x++) {
         if (!w(x, y)) continue;
         final cx = x * wallSeg + wallSeg / 2, cy = y * wallSeg + wallSeg / 2;
-        for (final d in _dirs4) {
-          if (w(x + d[0], y + d[1])) continue;
-          final ph = (t * 0.45 + x * 0.21 + y * 0.17) % 1.0;
-          final push = sin(ph * 2 * pi) * 2.5;
-          final ox = cx + d[0] * (wallSeg * 0.32 + push), oy = cy + d[1] * (wallSeg * 0.32 + push);
-          foam.color = Color.fromARGB((110 + sin(ph * 2 * pi) * 60).round(), 245, 250, 255);
-          if (d[0] == 0) {
-            c.drawLine(Offset(ox - 9, oy), Offset(ox + 9, oy), foam);
-          } else {
-            c.drawLine(Offset(ox, oy - 9), Offset(ox, oy + 9), foam);
-          }
-        }
         if ((x * 7 + y * 13) % 11 == 0) {
           final sp = (sin(t * 2.2 + x * 1.3 + y * 0.7) + 1) / 2;
           if (sp > 0.82) {
@@ -560,12 +568,7 @@ class WorldPainter extends CustomPainter {
     }
   }
 
-  static const List<List<int>> _dirs4 = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1]
-  ];
+
 
   void _drawDecals(Canvas c, Rect view) {
     for (final d in g.decals) {
@@ -739,9 +742,13 @@ class WorldPainter extends CustomPainter {
       c.drawRect(
           rect,
           Paint()
-            ..color = Color.fromARGB((dusk * 70).round(), 255, 120, 40)
+            ..color = Color.lerp(const Color(0xFFFFFFFF), const Color(0xFFFFA86A), dusk * 0.75)!
+            ..blendMode = BlendMode.multiply);
+      c.drawRect(
+          rect,
+          Paint()
+            ..color = Color.fromARGB((dusk * 60).round(), 255, 150, 60)
             ..blendMode = BlendMode.softLight);
-      c.drawRect(rect, _p(Color.fromARGB((dusk * 38).round(), 255, 140, 60)));
     }
     if (n < 0.3) {
       final k = 1 - n / 0.3;
@@ -760,8 +767,11 @@ class WorldPainter extends CustomPainter {
   void _night(Canvas c, Rect view) {
     final n = g.night;
     if (n <= 0.01) return;
-    c.drawRect(view.inflate(200),
-        _p(Color.fromARGB((n * 150).round(), 8, 14, 44)));
+    c.drawRect(
+        view.inflate(200),
+        Paint()
+          ..color = Color.lerp(const Color(0xFFFFFFFF), const Color(0xFF26315E), n * 0.9)!
+          ..blendMode = BlendMode.multiply);
     void glow(double x, double y, double r, Color col, double a) {
       final o = Offset(x, y);
       if (!view.inflate(r).contains(o)) return;
