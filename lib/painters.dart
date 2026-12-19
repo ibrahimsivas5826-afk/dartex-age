@@ -1967,6 +1967,37 @@ class WorldPainter extends CustomPainter {
         }
         c.drawRect(Rect.fromLTWH(x - 12, y + 9, 24, 2), _p(col));
         break;
+      case BuildKind.dock:
+        final wp = g.dockWater(x, y);
+        final dir = wp == null ? 0.0 : atan2(wp.y - y, wp.x - x);
+        // suya uzanan iskele
+        c.save();
+        c.translate(x, y);
+        c.rotate(dir);
+        for (var i = 0; i < 4; i++) {
+          c.drawLine(Offset(16 + i * 10.0, -11), Offset(16 + i * 10.0, 13), _stroke(const Color(0xFF4E3420), 3));
+        }
+        c.drawRect(const Rect.fromLTWH(4, -9, 46, 18), _p(const Color(0xFFA07A4E)));
+        for (var i = 0; i < 7; i++) {
+          c.drawLine(Offset(6 + i * 6.5, -9), Offset(6 + i * 6.5, 9), _stroke(const Color(0xFF7A5A36), 1));
+        }
+        c.restore();
+        _shadow(c, x + 4, y + 14, 46, 14);
+        if (age >= 2) _foundation(c, x - 4, y + 10, 34);
+        c.drawRect(Rect.fromLTWH(x - 18, y - 10, 28, 20), _p(age >= 3 ? const Color(0xFF9E8E78) : const Color(0xFF8D6E4A)));
+        final dr = Path()
+          ..moveTo(x - 22, y - 8)
+          ..lineTo(x - 4, y - 24)
+          ..lineTo(x + 14, y - 8)
+          ..close();
+        c.drawPath(dr, _p(age == 1 ? const Color(0xFF8D6E4A) : _roofCols[age]));
+        c.drawPath(dr, _stroke(_roofLines[age], 1.2));
+        c.drawRect(Rect.fromLTWH(x - 8, y - 2, 7, 12), _p(const Color(0xFF2B1D10)));
+        // halat ve fıçı
+        c.drawCircle(Offset(x + 14, y + 8), 4.5, _p(const Color(0xFF8B5A2B)));
+        c.drawCircle(Offset(x + 14, y + 8), 2.5, _stroke(const Color(0xFFD7B98E), 1));
+        c.drawRect(Rect.fromLTWH(x - 20, y - 9, 34, 2), _p(col));
+        break;
       case BuildKind.archery:
         _shadow(c, x + 5, y + 20, 70, 18);
         // açık atış alanı: çit, iki hedef tahtası, küçük sundurma
@@ -2382,7 +2413,102 @@ class WorldPainter extends CustomPainter {
     Color(0xFF8A5A2B),
   ];
 
+  void _drawShip(Canvas c, Unit u) {
+    final x = u.x, y = u.y;
+    final col = teamColor(u.team);
+    final war = u.kind == UnitKind.warShip;
+    final bobY = sin(t * 2.2 + u.id) * 1.2;
+    if (sel.contains(u.id)) {
+      c.drawOval(Rect.fromCenter(center: Offset(x, y + 6), width: war ? 52 : 42, height: 18),
+          _stroke(const Color(0xFFFFEB3B), 2));
+    }
+    // dalga izi
+    if (u.moving) {
+      for (var i = 0; i < 3; i++) {
+        final ph = (t * 1.6 + i / 3) % 1.0;
+        c.drawArc(
+            Rect.fromCenter(center: Offset(x - u.face * (14 + ph * 22), y + 6), width: 10 + ph * 18, height: 5 + ph * 6),
+            -pi / 2,
+            pi,
+            false,
+            _stroke(Color.fromARGB(((1 - ph) * 170).round(), 235, 248, 255), 1.4));
+      }
+    }
+    c.drawOval(Rect.fromCenter(center: Offset(x, y + 7), width: war ? 46 : 36, height: 10), _p(const Color(0x40102030)));
+    c.save();
+    c.translate(x, y + bobY);
+    c.scale(u.face, 1);
+    final L = war ? 24.0 : 18.0;
+    final hull = Path()
+      ..moveTo(-L, -2)
+      ..lineTo(L + 6, -4)
+      ..quadraticBezierTo(L, 6, L - 6, 7)
+      ..lineTo(-L + 4, 7)
+      ..quadraticBezierTo(-L - 2, 4, -L, -2)
+      ..close();
+    c.drawPath(hull, _p(const Color(0xFF6D4C2F)));
+    c.drawLine(Offset(-L, -1), Offset(L + 5, -3), _stroke(const Color(0xFF9C7448), 2));
+    c.drawLine(Offset(-L + 3, 3), Offset(L - 4, 2), _stroke(const Color(0xFF4E3420), 1));
+    if (war) {
+      // kalkanlar ve kürekler
+      for (var i = 0; i < 4; i++) {
+        c.drawCircle(Offset(-14 + i * 9.0, 0), 3, _p(col));
+        c.drawCircle(Offset(-14 + i * 9.0, 0), 1.2, _p(const Color(0xFFE0E0E0)));
+      }
+      final row = u.moving ? sin(t * 8) * 3 : 0.0;
+      for (var i = 0; i < 4; i++) {
+        c.drawLine(Offset(-13 + i * 9.0, 4), Offset(-15 + i * 9.0 + row, 12), _stroke(const Color(0xFF8D6E4A), 1.3));
+      }
+    } else {
+      // ağ ve balık sepeti
+      c.drawRect(Rect.fromLTWH(-12, -6, 8, 5), _p(const Color(0xFFA67C4E)));
+      if (u.cargo > 0) c.drawOval(Rect.fromLTWH(-11, -8, 6, 3), _p(const Color(0xFF7FA7C2)));
+      c.drawLine(const Offset(10, -3), const Offset(20, -14), _stroke(const Color(0xFF5D4027), 1.2));
+      c.drawLine(const Offset(20, -14), const Offset(24, 2), _stroke(const Color(0x88FFFFFF), 0.8));
+    }
+    // direk ve yelken
+    final mastH = war ? 38.0 : 30.0;
+    c.drawLine(const Offset(0, 0), Offset(0, -mastH), _stroke(const Color(0xFF4E3420), 2.2));
+    final wind = sin(t * 1.3 + u.id) * 1.5;
+    final sail = Path()
+      ..moveTo(1, -mastH + 3)
+      ..quadraticBezierTo(14 + wind, -mastH * 0.6, 1, -6)
+      ..close();
+    c.drawPath(sail, _p(const Color(0xFFF2E8D0)));
+    final band = Path()
+      ..moveTo(1, -mastH * 0.62)
+      ..quadraticBezierTo(10 + wind, -mastH * 0.45, 1, -mastH * 0.3)
+      ..close();
+    c.drawPath(band, _p(col));
+    c.drawPath(sail, _stroke(const Color(0xFF8D7A5A), 0.8));
+    if (war) {
+      final s2 = Path()
+        ..moveTo(-12, -mastH * 0.7)
+        ..quadraticBezierTo(-4 + wind, -mastH * 0.45, -12, -8)
+        ..close();
+      c.drawLine(const Offset(-12, 0), Offset(-12, -mastH * 0.72), _stroke(const Color(0xFF4E3420), 1.8));
+      c.drawPath(s2, _p(const Color(0xFFF2E8D0)));
+      c.drawPath(s2, _stroke(const Color(0xFF8D7A5A), 0.8));
+    }
+    // bayrak
+    c.drawPath(
+        Path()
+          ..moveTo(0, -mastH)
+          ..lineTo(-9, -mastH + 3 + wind * 0.5)
+          ..lineTo(0, -mastH + 6)
+          ..close(),
+        _p(col));
+    c.restore();
+    final s = unitStats[u.kind]!;
+    if (u.hp < u.maxHp) _bar(c, x, y - (war ? 46 : 38), 26, u.hp / u.maxHp, const Color(0xFF66BB6A));
+    s.name;
+  }
+
   void _drawUnit(Canvas c, Unit u) {
+    if (isNaval(u.kind)) {
+      _drawShip(c, u);
+      return;
+    }
     if (u.kind == UnitKind.trebuchet ||
         u.kind == UnitKind.deer ||
         u.kind == UnitKind.wolf ||

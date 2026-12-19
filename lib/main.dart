@@ -147,6 +147,7 @@ class _MenuPageState extends State<MenuPage> {
             '• İnsan seçiliyken alttaki sekmelerden bina kur: Ekonomi (Kulübe, Kereste Kampı, Maden Kampı, Değirmen, Tarla...), Askeri (Kışla, Okçu Alanı, Ahır...), Savunma (duvar, kule, kale). '
             'Yeri seçmek için haritayı kaydır, ortadaki işaret binanın yeri olur, sonra "İnşa Et"e bas.\n'
             '• Kışla\'da Mızraklı ve Koçbaşı, Okçu Alanı\'nda Okçu, Ahır\'da Keşif Atlısı ve Atlı yetişir. Mızraklı atlılara karşı çok güçlüdür; Koçbaşı sadece binalara saldırır.\n'
+            '• Su kenarına Liman kur: Balıkçı Gemisi denizdeki balıkları toplar, Savaş Gemisi sudan ok atar. Gemi seçip balığa dokun: avlamaya başlar.\n'
             '• Odunu Kereste Kampı\'na, altın ve taşı Maden Kampı\'na, yiyeceği Değirmen\'e bırakırlar (Ocak hepsini alır). Kampları kaynağın yanına kur.\n'
             '• Binan hasar alırsa köylüleri seçip binaya dokun: çekiçle tamir ederler (biraz odun harcar).\n'
             '• İbadethane (Tarım Çağı) yakınındaki yaralı askerleri ve köylüleri iyileştirir.\n'
@@ -310,6 +311,7 @@ class _GamePageState extends State<GamePage>
       BuildKind.lumber,
       BuildKind.mine,
       BuildKind.mill,
+      BuildKind.dock,
       BuildKind.farm,
       BuildKind.market,
       BuildKind.smith,
@@ -654,7 +656,8 @@ class _GamePageState extends State<GamePage>
     if (hit is ResNode && game.resTypeOf(hit) != null) {
       final others = <Unit>[];
       for (final u in units) {
-        if (u.kind == UnitKind.villager) {
+        if (u.kind == UnitKind.villager ||
+            (u.kind == UnitKind.fishShip && game.isWater(hit.x, hit.y))) {
           game.orderGather(u, hit);
         } else {
           others.add(u);
@@ -1184,7 +1187,10 @@ class _GamePageState extends State<GamePage>
           acts.add(_techAct(b, k));
         }
       } else if (b.built &&
-          (b.kind == BuildKind.tent || b.kind == BuildKind.archery || b.kind == BuildKind.stable)) {
+          (b.kind == BuildKind.tent ||
+              b.kind == BuildKind.archery ||
+              b.kind == BuildKind.stable ||
+              b.kind == BuildKind.dock)) {
         for (final k in trainsAt(b.kind)) {
           final st = unitStats[k]!;
           final ageOk = f.age >= st.minAge;
@@ -1304,6 +1310,8 @@ class _GamePageState extends State<GamePage>
         info = 'Odunlar buraya bırakılır. Ormanın yanına kur';
       } else if (b.kind == BuildKind.mine) {
         info = 'Altın ve taş buraya bırakılır. Madenin yanına kur';
+      } else if (b.kind == BuildKind.dock) {
+        info = 'Gemi yap. Balıkçı gemileri balıkları buraya getirir';
       } else if (b.kind == BuildKind.mill) {
         info = 'Yiyecek (meyve, av, tarla, balık) buraya bırakılır';
       } else if (b.kind == BuildKind.farm) {

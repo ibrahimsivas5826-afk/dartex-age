@@ -35,6 +35,8 @@ class BotState {
   int targetId = -1;
   double tradeT = 0, calm = 0;
   int attacks = 0, retreats = 0;
+  Offset2? dockSpot;
+  bool dockChecked = false;
 }
 
 enum ResType { food, wood, stone, gold }
@@ -51,13 +53,17 @@ enum UnitKind {
   scout,
   sheep,
   guard,
-  trebuchet
+  trebuchet,
+  fishShip,
+  warShip
 }
 
 bool isAnimal(UnitKind k) =>
     k == UnitKind.deer || k == UnitKind.wolf || k == UnitKind.sheep;
 bool isSoldier(UnitKind k) =>
-    k != UnitKind.villager && k != UnitKind.priest && !isAnimal(k);
+    k != UnitKind.villager && k != UnitKind.priest && k != UnitKind.fishShip && !isAnimal(k);
+/// Gemiler sadece suda gider
+bool isNaval(UnitKind k) => k == UnitKind.fishShip || k == UnitKind.warShip;
 
 enum BuildKind {
   hearth,
@@ -78,7 +84,8 @@ enum BuildKind {
   stable,
   lumber,
   mine,
-  mill
+  mill,
+  dock
 }
 
 /// Bu bina hangi kaynağı kabul eder (toplayıcılar buraya bırakır)?
@@ -92,6 +99,7 @@ bool acceptsRes(BuildKind k, ResType r) {
     case BuildKind.mine:
       return r == ResType.gold || r == ResType.stone;
     case BuildKind.mill:
+    case BuildKind.dock:
       return r == ResType.food;
     default:
       return false;
@@ -113,6 +121,8 @@ List<UnitKind> trainsAt(BuildKind k) {
       return const [UnitKind.guard, UnitKind.trebuchet];
     case BuildKind.temple:
       return const [UnitKind.priest];
+    case BuildKind.dock:
+      return const [UnitKind.fishShip, UnitKind.warShip];
     default:
       return const [];
   }
@@ -323,6 +333,8 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.priest:
       UnitStats('Din Adamı', 45, 66, 0, 0, 1.0, 14, 11, 60, 0, 2, 40),
   UnitKind.wolf: UnitStats('Kurt', 40, 88, 4, 18, 1.2, 0, 11, 0, 0, 1),
+  UnitKind.fishShip: UnitStats('Balıkçı Gemisi', 70, 92, 0, 0, 1, 14, 16, 0, 75, 1),
+  UnitKind.warShip: UnitStats('Savaş Gemisi', 150, 86, 8, 150, 1.6, 18, 17, 0, 90, 2, 35),
 };
 
 class BuildStats {
@@ -353,6 +365,7 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.lumber: BuildStats('Kereste Kampı', 42, 220, 14, 50, 0, 1, 0),
   BuildKind.mine: BuildStats('Maden Kampı', 42, 220, 14, 50, 0, 1, 0),
   BuildKind.mill: BuildStats('Değirmen', 46, 260, 16, 60, 0, 1, 0),
+  BuildKind.dock: BuildStats('Liman', 50, 600, 25, 120, 0, 1, 0),
 };
 
 class Entity {
@@ -1513,7 +1526,8 @@ class Game {
           !e.dead &&
           e.built &&
           e.team == u.team &&
-          acceptsRes(e.kind, u.cargoType)) {
+          acceptsRes(e.kind, u.cargoType) &&
+          (!isNaval(u.kind) || e.kind == BuildKind.dock)) {
         final d = _dist(u, e);
         if (d < bd) {
           bd = d;
@@ -1826,14 +1840,84 @@ class Game {
     if (x < r + 20 || y < r + 20 || x > worldW - r - 20 || y > worldH - r - 20) {
       return 'Harita dışı';
     }
-    if (nearSolid(x, y, r * 0.8)) return 'Suya veya kayalığa bina kurulamaz';
+    if (k == BuildKind.dock) {
+      if (isSolid(x, y)) return 'Liman kıyıya kurulur, suyun içine değil';
+      if (!nearWater(x, y, r + 14)) return 'Liman su kenarına kurulmalı';
+      if (dockWater(x, y) == null) return 'Liman su kenarına kurulmalı';
+    } else if (nearSolid(x, y, r * 0.8)) {
+      return 'Suya veya kayalığa bina kurulamaz';
+    }
     for (final e in ents.values) {
       if (e.dead) continue;
       if (e is Building || e is ResNode) {
+        if (e is ResNode && k == BuildKind.dock && isWater(e.x, e.y)) continue;
         if (_d(x, y, e.x, e.y) < r + e.radius + 8) return 'Burası dolu';
       }
     }
     return null;
+  }
+
+  /// Limanın önündeki en yakın su noktası (gemiler burada doğar)
+  Offset2? dockWater(double x, double y) {
+    Offset2? best;
+    var bd = 1e9;
+    final c0 = ((x - 90) / wallSeg).floor(), c1 = ((x + 90) / wallSeg).floor();
+    final r0 = ((y - 90) / wallSeg).floor(), r1 = ((y + 90) / wallSeg).floor();
+    for (var gy = r0; gy <= r1; gy++) {
+      for (var gx = c0; gx <= c1; gx++) {
+        if (gx < 1 || gy < 1 || gx >= gridN - 1 || gy >= gridN - 1) continue;
+        if (water[gy * gridN + gx] != 1) continue;
+        // gemi sığsın: komşular da su olsun
+        var open = 0;
+        for (final o in const [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (water[(gy + o[1]) * gridN + gx + o[0]] == 1) open++;
+        }
+        if (open < 3) continue;
+        final px = gx * wallSeg + wallSeg / 2, py = gy * wallSeg + wallSeg / 2;
+        final d = _d(px, py, x, y);
+        if (d < bd) {
+          bd = d;
+          best = Offset2(px, py);
+        }
+      }
+    }
+    return best;
+  }
+
+  ResNode? nearestFish(double x, double y, double maxD) {
+    ResNode? best;
+    var bd = maxD;
+    for (final e in ents.values) {
+      if (e is ResNode && !e.dead && e.type == ResType.food && e.amount > 0 && isWater(e.x, e.y)) {
+        final d = _d(x, y, e.x, e.y);
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Köye yakın, liman kurulabilecek kıyı noktası
+  Offset2? shoreSpot(double hx, double hy, double maxD) {
+    Offset2? best;
+    var bd = maxD;
+    for (var gy = 1; gy < gridN - 1; gy++) {
+      for (var gx = 1; gx < gridN - 1; gx++) {
+        final i = gy * gridN + gx;
+        if (water[i] != 0) continue;
+        if (water[i - 1] != 1 && water[i + 1] != 1 && water[i - gridN] != 1 && water[i + gridN] != 1) continue;
+        final px = gx * wallSeg + wallSeg / 2, py = gy * wallSeg + wallSeg / 2;
+        if (px > worldW - 40 || py > worldH - 40) continue;
+        final d = _d(px, py, hx, hy);
+        if (d < bd && spaceError(BuildKind.dock, px, py) == null) {
+          bd = d;
+          best = Offset2(px, py);
+        }
+      }
+    }
+    return best;
   }
 
   String? costError(Team t, BuildKind k) {
@@ -2192,7 +2276,8 @@ class Game {
             e.team == u.team &&
             e.built &&
             !e.dead &&
-            acceptsRes(e.kind, u.cargoType)) {
+            acceptsRes(e.kind, u.cargoType) &&
+            (!isNaval(u.kind) || e.kind == BuildKind.dock)) {
           final d = _dist(u, e);
           if (d < bd) {
             bd = d;
@@ -2211,6 +2296,7 @@ class Game {
 
   static const int gridN = 150; // 150 * 24 >= en büyük harita
   final Map<Team, Uint8List> _grid = {};
+  Uint8List _navGrid = Uint8List(gridN * gridN);
   double _gridT = 0;
   int _pathBudget = 0;
 
@@ -2261,11 +2347,22 @@ class Game {
       }
       _grid[t] = g;
     }
+    // gemiler için: sadece su açık
+    final nv = Uint8List(gridN * gridN);
+    final lastX = ((worldW - 8) / wallSeg).floor();
+    final lastY = ((worldH - 8) / wallSeg).floor();
+    for (var cy = 0; cy < gridN; cy++) {
+      for (var cx = 0; cx < gridN; cx++) {
+        final i = cy * gridN + cx;
+        nv[i] = (water[i] == 1 && cx <= lastX && cy <= lastY) ? 0 : 1;
+      }
+    }
+    _navGrid = nv;
   }
 
   /// Izgarada A* ile yol bulur. Bulamazsa null.
-  List<Offset2>? findPath(Team t, double sx, double sy, double gx, double gy) {
-    final g = _grid[t];
+  List<Offset2>? findPath(Team t, double sx, double sy, double gx, double gy, {bool naval = false}) {
+    final g = naval ? _navGrid : _grid[t];
     if (g == null) return null;
     int cl(double v) => (v / wallSeg).floor().clamp(0, gridN - 1);
     final s0 = cl(sy) * gridN + cl(sx);
@@ -2424,11 +2521,12 @@ class Game {
       var ownBlock = false;
       var waterBlock = false;
       final ucx = (e.x / wallSeg).floor(), ucy = (e.y / wallSeg).floor();
+      final naval = isNaval(e.kind);
       for (var oy = -1; oy <= 1; oy++) {
         for (var ox = -1; ox <= 1; ox++) {
           final gx = ucx + ox, gy = ucy + oy;
           if (gx < 0 || gy < 0 || gx >= gridN || gy >= gridN) continue;
-          if (water[gy * gridN + gx] == 0) continue;
+          if (naval ? water[gy * gridN + gx] == 1 : water[gy * gridN + gx] == 0) continue;
           final wx = gx * wallSeg + wallSeg / 2, wy = gy * wallSeg + wallSeg / 2;
           final h = wallSeg / 2 + e.radius - 2;
           final dx = e.x - wx, dy = e.y - wy;
@@ -2443,7 +2541,7 @@ class Game {
         }
       }
       final wr = min(e.radius, 10.0);
-      for (final w in walls) {
+      for (final w in naval ? const <Building>[] : walls) {
         if (!_blocksFor(w, e.team)) continue;
         final h = w.kind == BuildKind.castle ? w.radius + e.radius - 2 : w.radius + wr - 2;
         final dx = e.x - w.x, dy = e.y - w.y;
@@ -2474,7 +2572,7 @@ class Game {
         _pathBudget--;
         final goal = _goalOf(e);
         if (goal != null) {
-          final path = findPath(e.team, e.x, e.y, goal.x, goal.y);
+          final path = findPath(e.team, e.x, e.y, goal.x, goal.y, naval: naval);
           if (path != null) {
             e.path = path;
             e.pathI = 0;
@@ -2715,8 +2813,19 @@ class Game {
         } else if (j.unit != null) {
           fac[b.team]!.trained++;
           if (b.team == Team.player) sound('ready', b.x, b.y);
-          final u = addUnit(b.team, j.unit!, b.x + (rng.nextDouble() - 0.5) * 30,
-              b.y + b.radius + 18);
+          var sx = b.x + (rng.nextDouble() - 0.5) * 30, sy = b.y + b.radius + 18;
+          if (isNaval(j.unit!)) {
+            final wp = dockWater(b.x, b.y);
+            if (wp != null) {
+              sx = wp.x;
+              sy = wp.y;
+            }
+          }
+          final u = addUnit(b.team, j.unit!, sx, sy);
+          if (u.kind == UnitKind.fishShip && !b.hasRally) {
+            final fish = nearestFish(u.x, u.y, 1500);
+            if (fish != null) orderGather(u, fish);
+          }
           final rt = b.hasRally ? ents[b.rallyTarget] : null;
           if (b.hasRally &&
               u.kind == UnitKind.villager &&
@@ -2939,7 +3048,7 @@ class Game {
   }
 
   void _idle(Unit u, double dt) {
-    if (u.kind == UnitKind.villager || u.kind == UnitKind.priest) return;
+    if (u.kind == UnitKind.villager || u.kind == UnitKind.priest || u.kind == UnitKind.fishShip) return;
     u.scan -= dt;
     if (u.scan > 0) return;
     u.scan = 0.4;
@@ -3088,6 +3197,10 @@ class Game {
       return;
     }
     final t = resTypeOf(r)!;
+    if (u.kind == UnitKind.fishShip && !(r is ResNode && isWater(r.x, r.y))) {
+      _retarget(u);
+      return;
+    }
     if (_dist(u, r) > r.radius + u.radius + 6) {
       _moveToward(u, r.x, r.y, dt, r.radius + u.radius + 2);
       return;
@@ -3130,7 +3243,9 @@ class Game {
   }
 
   void _retarget(Unit u) {
-    final r = _nearestResourceAt(u.team, u.cargoType, u.x, u.y, 450);
+    final r = u.kind == UnitKind.fishShip
+        ? nearestFish(u.x, u.y, 900)
+        : _nearestResourceAt(u.team, u.cargoType, u.x, u.y, 450);
     if (r != null) {
       u.targetId = r.id;
       u.state = UState.gather;
@@ -3148,7 +3263,7 @@ class Game {
       u.state = UState.idle;
       return;
     }
-    if (_moveToward(u, d.x, d.y, dt, d.radius + u.radius + 2)) {
+    if (_moveToward(u, d.x, d.y, dt, d.radius + u.radius + (isNaval(u.kind) ? 34 : 2))) {
       final f = fac[u.team]!;
       if (u.team == Team.player && u.cargo >= 1) {
         const cols = {
@@ -3309,6 +3424,7 @@ class Game {
     final damaged = <Building>[];
     final vills = <Unit>[];
     final mil = <Unit>[];
+    final navy = <Unit>[];
     for (final e in ents.values) {
       if (e.dead || e.team != _me) continue;
       if (e is Building) {
@@ -3324,6 +3440,8 @@ class Game {
         if (isAnimal(e.kind)) continue;
         if (e.kind == UnitKind.villager) {
           vills.add(e);
+        } else if (isNaval(e.kind)) {
+          navy.add(e);
         } else {
           mil.add(e);
         }
@@ -3450,6 +3568,7 @@ class Game {
       _botBuild(BuildKind.market, hearth, vills);
     }
     if (_smart >= 1 && (built[BuildKind.market] ?? 0) > 0) _botTrade(f, saving);
+    if (!saving) _botNaval(f, hearth, vills, navy, has(BuildKind.dock));
 
     // hasar gören binaları onar (sadece tehlike yokken)
     if (threats.isEmpty && damaged.isNotEmpty) {
@@ -4020,6 +4139,83 @@ class Game {
         _botTradeT = time;
         return;
       }
+    }
+  }
+
+  /// Deniz: liman kur, balıkçı ve savaş gemisi yap, gemileri yönet.
+  void _botNaval(Faction f, Building hearth, List<Unit> vills, List<Unit> navy, int docks) {
+    if (docks == 0) {
+      if (vills.length < 8 || f.wood < 170) return;
+      if (!_bs.dockChecked) {
+        _bs.dockChecked = true;
+        _bs.dockSpot = shoreSpot(hearth.x, hearth.y, 1200);
+      }
+      final sp = _bs.dockSpot;
+      if (sp == null) return;
+      if (canPlace(_me, BuildKind.dock, sp.x, sp.y) != null) {
+        _bs.dockSpot = shoreSpot(hearth.x, hearth.y, 1200);
+        return;
+      }
+      Unit? builder;
+      var bd = 1e9;
+      for (final v in vills) {
+        if (v.state == UState.build || v.state == UState.garrison) continue;
+        final d = _d(v.x, v.y, sp.x, sp.y);
+        if (d < bd) {
+          bd = d;
+          builder = v;
+        }
+      }
+      if (builder != null) place(_me, BuildKind.dock, sp.x, sp.y, [builder]);
+      return;
+    }
+    final dock = findBuilding(_me, BuildKind.dock);
+    if (dock == null || !dock.built) return;
+    var fishN = 0, warN = 0;
+    for (final u in navy) {
+      if (u.kind == UnitKind.fishShip) {
+        fishN++;
+        if (u.state == UState.idle) {
+          final fish = nearestFish(u.x, u.y, 2500);
+          if (fish != null) orderGather(u, fish);
+        }
+      } else {
+        warN++;
+      }
+    }
+    final wantFish = _smart == 0 ? 2 : (_smart == 1 ? 3 : 4);
+    final wantWar = f.age < 2 ? 0 : (_smart == 0 ? 1 : (_smart == 1 ? 2 : 4));
+    final hasFish = nearestFish(dock.x, dock.y, 2500) != null;
+    if (dock.queue.isEmpty) {
+      if (hasFish && fishN < wantFish && f.wood >= 115) {
+        train(_me, dock, UnitKind.fishShip);
+      } else if (warN < wantWar && f.wood >= 130 && f.gold >= 60) {
+        train(_me, dock, UnitKind.warShip);
+      }
+    }
+    // savaş gemileri: düşman gemisi, limanı ya da kıyıdaki birimler
+    for (final u in navy) {
+      if (u.kind != UnitKind.warShip || u.state != UState.idle) continue;
+      Entity? best;
+      var bs = 1e9;
+      for (final e in ents.values) {
+        if (e.dead || !hostile(e.team, _me)) continue;
+        double sc;
+        if (e is Unit && isNaval(e.kind)) {
+          sc = _d(u.x, u.y, e.x, e.y);
+        } else if (e is Building && e.kind == BuildKind.dock) {
+          sc = _d(u.x, u.y, e.x, e.y) + 200;
+        } else if (e is Unit && _smart == 2 && nearWater(e.x, e.y, 120)) {
+          sc = _d(u.x, u.y, e.x, e.y) + 400;
+        } else {
+          continue;
+        }
+        if (sc < bs) {
+          bs = sc;
+          best = e;
+        }
+      }
+      if (best != null && bs < 2600) orderAttack(u, best);
     }
   }
 

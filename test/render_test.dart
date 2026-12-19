@@ -555,6 +555,67 @@ void main() {
         }
       }
 
+      // 8) deniz: liman, balıkçı gemisi, savaş gemisi
+      final gs = Game(5, Difficulty.orta, mapType: MapType.sea);
+      final psh = hearthOf(gs, Team.player);
+      final pf = gs.fac[Team.player]!;
+      pf.wood = 3000;
+      pf.food = 3000;
+      pf.gold = 3000;
+      pf.age = 2;
+      final spot = gs.shoreSpot(psh.x, psh.y, 1400);
+      log('liman yeri: ${spot == null ? "YOK" : "${spot.x.round()},${spot.y.round()}"}');
+      if (spot != null) {
+        final dock = gs.addBuilding(Team.player, BuildKind.dock, spot.x, spot.y, built: true);
+        log('liman kurulabilir mi (bos yer): ${gs.spaceError(BuildKind.dock, spot.x, spot.y)}');
+        for (var i = 0; i < 2; i++) {
+          gs.train(Team.player, dock, UnitKind.fishShip);
+        }
+        gs.train(Team.player, dock, UnitKind.warShip);
+        final food0 = pf.food;
+        for (var i = 0; i < 10 * 120; i++) {
+          gs.update(0.1);
+        }
+        final ships = gs.ents.values.whereType<Unit>().where((u) => u.team == Team.player && isNaval(u.kind)).toList();
+        final onLand = ships.where((u) => !gs.isWater(u.x, u.y)).length;
+        log('GEMI: ${ships.map((u) => "${u.kind.name}(${u.state.name})").join(", ")} | karada olan: $onLand | balik getirilen yiyecek: ${(pf.food - food0).round()}');
+        // savaş gemisi rakip balıkçı gemisine saldırır
+        final war = ships.firstWhere((u) => u.kind == UnitKind.warShip);
+        final wpt = gs.dockWater(spot.x, spot.y)!;
+        Offset2? far;
+        for (var gy = 0; gy < Game.gridN && far == null; gy++) {
+          for (var gx = 0; gx < Game.gridN; gx++) {
+            final px = gx * wallSeg + 12.0, py = gy * wallSeg + 12.0;
+            if (gs.isWater(px, py) && (px - wpt.x).abs() + (py - wpt.y).abs() > 500 && (px - wpt.x).abs() + (py - wpt.y).abs() < 700) {
+              far = Offset2(px, py);
+              break;
+            }
+          }
+        }
+        if (far != null) {
+          final foe = gs.addUnit(Team.enemy, UnitKind.fishShip, far.x, far.y);
+          gs.orderAttack(war, foe);
+          var tt = 0.0;
+          while (tt < 60 && !foe.dead) {
+            gs.update(0.1);
+            tt += 0.1;
+          }
+          log('SAVAS GEMISI: rakip balikci gemisi batti mi: ${foe.dead} (${tt.toStringAsFixed(0)} sn), savas gemisi karada mi: ${!gs.isWater(war.x, war.y)}');
+        }
+        revealAll(gs);
+        await shot('liman_gemiler', gs, spot.x + 60, spot.y - 40, 1.4);
+        await shot('liman_gemiler_3b', gs, spot.x + 60, spot.y, 1.4, tilt: true);
+      }
+      // bot deniz haritasında gemi kullanıyor mu?
+      final gbs = Game(6, Difficulty.zor, mapType: MapType.sea);
+      final gph = hearthOf(gbs, Team.player);
+      gph.maxHp = 1e8;
+      gph.hp = 1e8;
+      for (var i = 0; i < 10 * 60 * 12; i++) {
+        gbs.update(0.1);
+      }
+      log('BOT DENIZ: ${blds(gbs, Team.enemy)} | ${kinds(gbs, Team.enemy)}');
+
       // 4) köy savunması: oyuncu askerleri rakip köylülere gidiyor
       final gd = Game(14, Difficulty.orta);
       final edh = hearthOf(gd, Team.enemy);
