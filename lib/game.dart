@@ -287,6 +287,8 @@ class Unit extends Entity {
   bool working = false;
   double flee = 0;
   double homeX = 0, homeY = 0;
+  /// Kendiliğinden düşman gördü (emir değil): çok uzaklaşırsa yerine döner.
+  bool autoT = false;
   double sfxT = 0;
   int blockedBy = -1;
   double blockT = 0;
@@ -1265,6 +1267,7 @@ class Game {
   // ------------------------------------------------------------ emirler
 
   void orderMove(Unit u, double x, double y) {
+    u.autoT = false;
     u.hasWp = false;
     u.path = const [];
     u.state = UState.move;
@@ -1279,6 +1282,7 @@ class Game {
   }
 
   void orderAttackMove(Unit u, double x, double y) {
+    u.autoT = false;
     u.hasWp = false;
     u.path = const [];
     if (u.kind == UnitKind.priest) {
@@ -1299,6 +1303,7 @@ class Game {
     u.state = UState.attack;
     u.targetId = t.id;
     u.hasDest = false;
+    u.autoT = false;
   }
 
   void orderGather(Unit u, Entity r) {
@@ -2582,6 +2587,11 @@ class Game {
     if (t != null) {
       u.targetId = t.id;
       u.state = UState.attack;
+      if (!isAnimal(u.kind)) {
+        u.autoT = true;
+        u.homeX = u.x;
+        u.homeY = u.y;
+      }
     }
   }
 
@@ -2615,6 +2625,12 @@ class Game {
         (t is! Unit && t is! Building) ||
         ((u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet) && t is! Building)) {
       _afterTarget(u);
+      return;
+    }
+    if (u.autoT && _d(u.x, u.y, u.homeX, u.homeY) > 380) {
+      // kovalamayı bırak, bekleme yerine dön
+      u.autoT = false;
+      orderMove(u, u.homeX, u.homeY);
       return;
     }
     final s = unitStats[u.kind]!;
@@ -2917,6 +2933,7 @@ class Game {
   double _botStageX = 0, _botStageY = 0;
   int _botTargetId = -1;
   double _botTradeT = 0;
+  double _botCalm = 0;
   int botAttacks = 0, botRetreats = 0;
 
   /// 0 = kolay, 1 = orta, 2 = zor
@@ -3266,8 +3283,10 @@ class Game {
     final ph = hearthOf(Team.player);
     if (ph == null) return;
     if (!_botAttacking) {
-      final idle = fighters.where((m) => m.state != UState.attack).toList();
-      if (idle.length >= _botWave && time > cfg.firstAttack) {
+      final idle = fighters
+          .where((m) => m.state == UState.idle || m.state == UState.attackMove)
+          .toList();
+      if (idle.length >= _botWave && time > cfg.firstAttack && time > _botCalm) {
         _botAttacking = true;
         _botLaunched = false;
         _botArmy
@@ -3397,6 +3416,7 @@ class Game {
     _botArmy.clear();
     _botAttacking = false;
     _botLaunched = false;
+    _botCalm = time + 50;
     say(msg);
   }
 
