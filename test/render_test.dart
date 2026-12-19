@@ -135,6 +135,44 @@ void main() {
       }
       log('halkaya geri giris: ${v.state == UState.idle ? "BASARILI" : "BASARISIZ"} (${t.toStringAsFixed(1)} sn)');
 
+      // ---------------- mancınık ve koçbaşı kapıdan geçebiliyor mu?
+      for (final big in [UnitKind.trebuchet, UnitKind.ram, UnitKind.horseman]) {
+        final u = g.addUnit(Team.player, big, h.x - 40, h.y + 40);
+        g.orderMove(u, tx, ty);
+        var tb = 0.0;
+        while (tb < 90 && u.state == UState.move) {
+          g.update(0.05);
+          tb += 0.05;
+        }
+        log('${big.name} kapidan cikis: ${u.state == UState.idle && (u.x - tx).abs() < 60 ? "BASARILI" : "BASARISIZ"} (${tb.toStringAsFixed(1)} sn, konum ${u.x.round()},${u.y.round()})');
+        g.ents.remove(u.id);
+      }
+      // kilitli kapı: kendi köylüsü de geçemez, kilit açılınca geçer
+      final gate = g.ents.values.whereType<Building>().firstWhere((e) => e.kind == BuildKind.gate);
+      log('kilitle: ${g.toggleGateLock(Team.player, gate)}, kilitli=${gate.locked}');
+      g.orderMove(v, tx, ty);
+      t = 0;
+      while (t < 30 && v.state == UState.move) {
+        g.update(0.05);
+        t += 0.05;
+      }
+      final outLocked = (v.x - h.x).abs() > r + 10 || (v.y - h.y).abs() > r;
+      log('kilitli kapidan koylu cikti mi: $outLocked (olmamali)');
+      g.toggleGateLock(Team.player, gate);
+      g.orderMove(v, tx, ty);
+      t = 0;
+      while (t < 40 && v.state == UState.move) {
+        g.update(0.05);
+        t += 0.05;
+      }
+      log('kilit acilinca cikis: ${v.state == UState.idle && (v.x - tx).abs() < 40 ? "BASARILI" : "BASARISIZ"}');
+      g.orderMove(v, h.x - 60, h.y + 40);
+      t = 0;
+      while (t < 40 && v.state == UState.move) {
+        g.update(0.05);
+        t += 0.05;
+      }
+
       // ---------------- davranış 2: düşman askeri kapalı halkaya giremez, duvarı yıkar
       final en = g.addUnit(Team.enemy, UnitKind.spearman, h.x + r + 150, h.y - 100);
       g.orderAttackMove(en, h.x, h.y);

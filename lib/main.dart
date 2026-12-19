@@ -1136,6 +1136,14 @@ class _GamePageState extends State<GamePage>
             _toast('Kapı yapıldı: senin birimlerin geçer, düşman geçemez');
           }
         }));
+      } else if (b.built && b.kind == BuildKind.gate && b.team == Team.player) {
+        acts.add(_act(b.locked ? 'Kilidi Aç' : 'Kilitle', b.locked ? '🔓' : '🔒', true, () {
+          game.toggleGateLock(Team.player, b);
+          setState(() {});
+          _toast(b.locked
+              ? 'Kapı kilitlendi: kimse geçemez'
+              : 'Kapı açıldı: senin birimlerin geçer');
+        }));
       } else if (b.built && b.kind == BuildKind.castle) {
         for (final k in [UnitKind.guard, UnitKind.trebuchet]) {
           final st = unitStats[k]!;
@@ -1206,7 +1214,9 @@ class _GamePageState extends State<GamePage>
       } else if (b.built && b.kind == BuildKind.market) {
         info = 'Kaynak al-sat. Fiyatlar her işlemde değişir';
       } else if (b.built && b.kind == BuildKind.gate) {
-        info = 'Senin birimlerin geçer, düşman geçemez';
+        info = b.locked
+            ? 'Kilitli: kimse geçemez'
+            : 'Senin birimlerin geçer, düşman geçemez';
       } else if (b.built && isWall(b.kind)) {
         info = 'Bu parçayı kapıya çevirebilirsin';
       } else if (b.built && b.kind == BuildKind.hearth && b.alarm) {

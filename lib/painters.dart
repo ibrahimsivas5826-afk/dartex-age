@@ -1222,6 +1222,14 @@ class WorldPainter extends CustomPainter {
           const Color(0xFF4FC3F7));
     }
     _hitSparks(c, b, b.y - 8);
+    if (b.kind == BuildKind.gate && b.locked && b.built) {
+      final o = Offset(b.x, b.y - 30);
+      c.drawCircle(o, 9, _p(const Color(0xCC000000)));
+      c.drawArc(Rect.fromCenter(center: o + const Offset(0, -2), width: 8, height: 9), pi, pi, false,
+          _stroke(const Color(0xFFFFD54F), 1.8));
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o + const Offset(0, 2), width: 10, height: 7),
+          const Radius.circular(1.5)), _p(const Color(0xFFFFD54F)));
+    }
     if (b.built && b.hp < b.maxHp * 0.5) {
       final fire = b.hp < b.maxHp * 0.25;
       for (var i = 0; i < 3; i++) {

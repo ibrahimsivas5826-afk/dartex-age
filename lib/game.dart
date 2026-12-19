@@ -324,6 +324,8 @@ class Building extends Entity {
   final List<Unit> garrison = [];
   bool demolished = false;
   bool alarm = false;
+  /// Kilitli kapı: kendi birimlerini de geçirmez.
+  bool locked = false;
   bool hasRally = false;
   double rallyX = 0, rallyY = 0;
   int rallyTarget = -1;
@@ -632,6 +634,7 @@ class Game {
           'ry': e.rallyY,
           'rt': e.rallyTarget,
           'al': e.alarm,
+          'lk': e.locked,
           'gr': [for (final u in e.garrison) _unitJson(u)],
           'q': [
             for (final j in e.queue)
@@ -750,6 +753,7 @@ class Game {
           b.rallyY = _n(m['ry']);
           b.rallyTarget = m['rt'] as int;
           b.alarm = (m['al'] as bool?) ?? false;
+          b.locked = (m['lk'] as bool?) ?? false;
           final gr = m['gr'];
           if (gr is List) {
             for (final gu in gr) {
@@ -1693,6 +1697,14 @@ class Game {
   }
 
   /// Bir duvar parçasını kapıya çevirir. amount: 1 = taş kapı, 0 = ahşap.
+  String? toggleGateLock(Team t, Building g) {
+    if (g.team != t || g.kind != BuildKind.gate || !g.built) return 'Bu bir kapı değil';
+    g.locked = !g.locked;
+    _rebuildGrids();
+    sound(g.locked ? 'hammer' : 'click', g.x, g.y);
+    return null;
+  }
+
   String? makeGate(Team t, Building w) {
     if (!w.built || w.team != t || w.kind == BuildKind.gate || !isWall(w.kind)) {
       return 'Önce duvar parçası seç';
@@ -1925,7 +1937,9 @@ class Game {
     }
     if (!isWall(w.kind)) return false;
     final own = w.team == t;
-    if (w.kind == BuildKind.gate) return !own && (w.built || w.progress >= 0.3);
+    if (w.kind == BuildKind.gate) {
+      return (!own || w.locked) && (w.built || w.progress >= 0.3);
+    }
     if (own) return w.built;
     return w.built || w.progress >= 0.3;
   }
@@ -2144,9 +2158,10 @@ class Game {
           waterBlock = true;
         }
       }
+      final wr = min(e.radius, 10.0);
       for (final w in walls) {
         if (!_blocksFor(w, e.team)) continue;
-        final h = w.radius + e.radius - 2;
+        final h = w.kind == BuildKind.castle ? w.radius + e.radius - 2 : w.radius + wr - 2;
         final dx = e.x - w.x, dy = e.y - w.y;
         if (dx.abs() >= h || dy.abs() >= h) continue;
         final px = h - dx.abs(), py = h - dy.abs();
