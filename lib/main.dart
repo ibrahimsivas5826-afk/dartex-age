@@ -356,15 +356,8 @@ class _GamePageState extends State<GamePage>
     _fogBusy = true;
     final ver = game.fogVersion;
     final g0 = game;
-    final px = Uint8List(fogN * fogN * 4);
-    for (var i = 0; i < fogN * fogN; i++) {
-      px[i * 4] = 13;
-      px[i * 4 + 1] = 15;
-      px[i * 4 + 2] = 10;
-      px[i * 4 + 3] =
-          g0.visible[i] ? 0 : (g0.explored[i] ? 125 : 255);
-    }
-    ui.decodeImageFromPixels(px, fogN, fogN, ui.PixelFormat.rgba8888, (img) {
+    final px = buildFogPixels(g0);
+    ui.decodeImageFromPixels(px, fogN * fogUp, fogN * fogUp, ui.PixelFormat.rgba8888, (img) {
       _fogBusy = false;
       if (!mounted || !identical(g0, game)) {
         img.dispose();

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,66 @@ const Color playerCol = Color(0xFF3F7FD6);
 const Color enemyCol = Color(0xFFD64545);
 
 Color teamColor(Team t) => t == Team.player ? playerCol : enemyCol;
+
+/// Sis çözünürlüğü çarpanı: sis hücreleri büyütülüp yumuşatılır.
+const int fogUp = 4;
+
+/// Yumuşak kenarlı sis görüntüsü için RGBA pikseller ((fogN*fogUp)²).
+Uint8List buildFogPixels(Game g) {
+  const n = fogN, s = fogN * fogUp;
+  final base = Uint8List(n * n);
+  for (var i = 0; i < n * n; i++) {
+    base[i] = g.visible[i] ? 0 : (g.explored[i] ? 118 : 250);
+  }
+  // büyüt (en yakın komşu), sonra iki kez kutu bulanıklığı = yumuşak kenar
+  var a = Uint8List(s * s);
+  for (var y = 0; y < s; y++) {
+    final row = (y ~/ fogUp) * n;
+    for (var x = 0; x < s; x++) {
+      a[y * s + x] = base[row + x ~/ fogUp];
+    }
+  }
+  final b = Uint8List(s * s);
+  const r = 3, w = r * 2 + 1;
+  for (var pass = 0; pass < 2; pass++) {
+    for (var y = 0; y < s; y++) {
+      final o = y * s;
+      var sum = 0;
+      for (var k = -r; k <= r; k++) {
+        sum += a[o + k.clamp(0, s - 1)];
+      }
+      for (var x = 0; x < s; x++) {
+        b[o + x] = sum ~/ w;
+        sum += a[o + min(s - 1, x + r + 1)] - a[o + max(0, x - r)];
+      }
+    }
+    for (var x = 0; x < s; x++) {
+      var sum = 0;
+      for (var k = -r; k <= r; k++) {
+        sum += b[k.clamp(0, s - 1) * s + x];
+      }
+      for (var y = 0; y < s; y++) {
+        a[y * s + x] = sum ~/ w;
+        sum += b[min(s - 1, y + r + 1) * s + x] - b[max(0, y - r) * s + x];
+      }
+    }
+  }
+  final px = Uint8List(s * s * 4);
+  for (var i = 0; i < s * s; i++) {
+    final v = a[i];
+    // keşfedilmiş ama görünmeyen yerler hafif mavimsi, hiç bilinmeyen yerler koyu
+    px[i * 4] = 10 + (v >> 5);
+    px[i * 4 + 1] = 13 + (v >> 5);
+    px[i * 4 + 2] = 22 - (v >> 5);
+    px[i * 4 + 3] = v;
+  }
+  return px;
+}
+
+class _Bird {
+  double x, y, vx, vy, ph;
+  _Bird(this.x, this.y, this.vx, this.vy, this.ph);
+}
 
 class _Deco {
   final double x, y, s;
@@ -32,7 +93,7 @@ class WorldPainter extends CustomPainter {
 
   static ui.Image? _groundImg;
   static double _groundW = 0;
-  static const double _gScale = 0.25;
+  static const double _gScale = 0.32;
 
   static ui.Image _bakeGround() {
     final rec = ui.PictureRecorder();
@@ -67,6 +128,26 @@ class WorldPainter extends CustomPainter {
           Paint()
             ..color = const Color(0x40957249)
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, rad * 0.4));
+    }
+    // ince çim dokusu ve çiçekli çayırlar
+    for (var i = 0; i < (worldW * worldH / 900).round(); i++) {
+      final x = r.nextDouble() * worldW, y = r.nextDouble() * worldH;
+      final l = 5 + r.nextDouble() * 7;
+      final a = -pi / 2 + (r.nextDouble() - 0.5) * 0.9;
+      c.drawLine(
+          Offset(x, y),
+          Offset(x + cos(a) * l, y + sin(a) * l),
+          Paint()
+            ..color = r.nextBool() ? const Color(0x2A2C4E18) : const Color(0x22C8E08A)
+            ..strokeWidth = 3.2);
+    }
+    for (var i = 0; i < (worldW * worldH / 260000).round(); i++) {
+      final cx = r.nextDouble() * worldW, cy = r.nextDouble() * worldH;
+      final col = [const Color(0x55FFE36E), const Color(0x55F2F2F2), const Color(0x45C77DFF)][r.nextInt(3)];
+      for (var k = 0; k < 30; k++) {
+        final a = r.nextDouble() * 2 * pi, d = r.nextDouble() * 70;
+        c.drawCircle(Offset(cx + cos(a) * d, cy + sin(a) * d * 0.7), 5, Paint()..color = col);
+      }
     }
     final dirt = Paint()
       ..color = const Color(0x55957249)
@@ -170,15 +251,36 @@ class WorldPainter extends CustomPainter {
     ..strokeCap = StrokeCap.round;
 
   void _shadow(Canvas c, double x, double y, double w, double h) {
-    c.drawOval(Rect.fromCenter(center: Offset(x, y), width: w, height: h),
-        _p(const Color(0x40000000)));
+    c.save();
+    c.translate(x, y);
+    c.scale(1, h / w);
+    c.drawCircle(
+        Offset.zero,
+        w * 0.58,
+        Paint()
+          ..shader = ui.Gradient.radial(Offset.zero, w * 0.58,
+              const [Color(0x58000000), Color(0x38000000), Color(0x00000000)], const [0, 0.55, 1]));
+    c.restore();
   }
 
   void _bar(Canvas c, double cx, double cy, double w, double frac, Color col) {
-    final r = Rect.fromLTWH(cx - w / 2, cy, w, 4);
-    c.drawRect(r.inflate(1), _p(const Color(0xAA000000)));
-    c.drawRect(Rect.fromLTWH(r.left, r.top, w * frac.clamp(0.0, 1.0), 4),
-        _p(col));
+    final fr = frac.clamp(0.0, 1.0);
+    final r = Rect.fromLTWH(cx - w / 2, cy, w, 4.5);
+    c.drawRRect(RRect.fromRectAndRadius(r.inflate(1.2), const Radius.circular(3)),
+        _p(const Color(0xB0000000)));
+    var cc = col;
+    if (col == const Color(0xFF66BB6A)) {
+      // can çubuğu: yeşil → sarı → kırmızı
+      cc = fr > 0.6
+          ? const Color(0xFF66BB6A)
+          : (fr > 0.3 ? const Color(0xFFFFC107) : const Color(0xFFE53935));
+    }
+    if (fr > 0) {
+      final fill = Rect.fromLTWH(r.left, r.top, w * fr, r.height);
+      c.drawRRect(RRect.fromRectAndRadius(fill, const Radius.circular(2.2)), _p(cc));
+      c.drawRect(Rect.fromLTWH(fill.left + 1, fill.top + 0.6, max(0.0, fill.width - 2), 1.2),
+          _p(const Color(0x55FFFFFF)));
+    }
   }
 
   // ---------------------------------------------------------------- ana çizim
@@ -265,6 +367,8 @@ class WorldPainter extends CustomPainter {
     }
 
     _celebrate(canvas, view);
+    _ambient(canvas, view);
+    _light(canvas, view);
     _night(canvas, view);
     _fog(canvas, view);
 
@@ -420,7 +524,48 @@ class WorldPainter extends CustomPainter {
             _stroke(Color.fromARGB(a, 220, 240, 255), 1.2));
       }
     }
+    // kıyı köpüğü ve güneş parıltısı
+    bool w(int x, int y) => x >= 0 && y >= 0 && x < n && y < n && g.water[y * n + x] == 1;
+    final foam = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    for (var y = r0; y <= r1; y++) {
+      for (var x = c0; x <= c1; x++) {
+        if (!w(x, y)) continue;
+        final cx = x * wallSeg + wallSeg / 2, cy = y * wallSeg + wallSeg / 2;
+        for (final d in _dirs4) {
+          if (w(x + d[0], y + d[1])) continue;
+          final ph = (t * 0.45 + x * 0.21 + y * 0.17) % 1.0;
+          final push = sin(ph * 2 * pi) * 2.5;
+          final ox = cx + d[0] * (wallSeg * 0.32 + push), oy = cy + d[1] * (wallSeg * 0.32 + push);
+          foam.color = Color.fromARGB((110 + sin(ph * 2 * pi) * 60).round(), 245, 250, 255);
+          if (d[0] == 0) {
+            c.drawLine(Offset(ox - 9, oy), Offset(ox + 9, oy), foam);
+          } else {
+            c.drawLine(Offset(ox, oy - 9), Offset(ox, oy + 9), foam);
+          }
+        }
+        if ((x * 7 + y * 13) % 11 == 0) {
+          final sp = (sin(t * 2.2 + x * 1.3 + y * 0.7) + 1) / 2;
+          if (sp > 0.82) {
+            final k = (sp - 0.82) / 0.18;
+            final o = Offset(cx + 4, cy - 3);
+            final pp = _stroke(Color.fromARGB((k * 230).round(), 255, 255, 240), 1.3);
+            c.drawLine(o - Offset(4 * k, 0), o + Offset(4 * k, 0), pp);
+            c.drawLine(o - Offset(0, 4 * k), o + Offset(0, 4 * k), pp);
+          }
+        }
+      }
+    }
   }
+
+  static const List<List<int>> _dirs4 = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
 
   void _drawDecals(Canvas c, Rect view) {
     for (final d in g.decals) {
@@ -536,6 +681,82 @@ class WorldPainter extends CustomPainter {
     }
   }
 
+  static List<_Bird> _birds = const [];
+
+  /// Kuş sürüleri (gölgeleriyle) ve çiçeklerin üstünde kelebekler.
+  void _ambient(Canvas c, Rect view) {
+    if (_birds.isEmpty || _birds.length != 14) {
+      final r = Random(5);
+      _birds = List.generate(14, (i) {
+        final a = r.nextDouble() * 2 * pi;
+        return _Bird(r.nextDouble() * worldW, r.nextDouble() * worldH,
+            cos(a) * 55, sin(a) * 30, r.nextDouble() * 6);
+      });
+    }
+    final n = g.night;
+    if (n < 0.5) {
+      for (var i = 0; i < _birds.length; i++) {
+        final b = _birds[i];
+        final span = worldW + 600;
+        final bx = (b.x + b.vx * t) % span - 300;
+        final by = (b.y + b.vy * t + sin(t * 0.3 + b.ph) * 60) % (worldH + 400) - 200;
+        final flock = i % 4 == 0 ? 5 : 1;
+        for (var k = 0; k < flock; k++) {
+          final ox = bx - k * 14 * b.vx.sign, oy = by + (k.isOdd ? k : -k) * 7.0;
+          final o = Offset(ox, oy);
+          if (!view.inflate(60).contains(o)) continue;
+          final flap = sin(t * 9 + b.ph + k) * 4;
+          // gölge yerde, kuş havada
+          c.drawOval(Rect.fromCenter(center: o + const Offset(26, 70), width: 9, height: 3),
+              _p(const Color(0x30000000)));
+          final wp = _stroke(Color.fromARGB(((1 - n * 2) * 230).round(), 40, 34, 30), 1.6);
+          c.drawLine(o, o + Offset(-6, -3 + flap), wp);
+          c.drawLine(o, o + Offset(6, -3 + flap), wp);
+        }
+      }
+      // kelebekler (sabit çiçek kümelerinde)
+      for (var i = 0; i < _decos.length; i += 37) {
+        final d = _decos[i];
+        if (d.kind != 3) continue;
+        final o0 = Offset(d.x, d.y);
+        if (!view.contains(o0)) continue;
+        final ph = t * 1.7 + i;
+        final o = o0 + Offset(sin(ph) * 16, -14 + cos(ph * 1.3) * 8);
+        final fl = (sin(t * 18 + i) * 0.5 + 0.5) * 3.5 + 0.8;
+        final col = i % 3 == 0 ? const Color(0xEEFFE04A) : (i % 3 == 1 ? const Color(0xEEFFFFFF) : const Color(0xEEFF8A65));
+        c.drawOval(Rect.fromCenter(center: o + Offset(-fl / 2 - 1, 0), width: fl, height: 4), _p(col));
+        c.drawOval(Rect.fromCenter(center: o + Offset(fl / 2 + 1, 0), width: fl, height: 4), _p(col));
+      }
+    }
+  }
+
+  /// Güneş ışığı: gündüz sıcak ton, şafak ve akşam vakti turuncu ışık.
+  void _light(Canvas c, Rect view) {
+    final n = g.night;
+    final dusk = (1 - (n - 0.35).abs() / 0.35).clamp(0.0, 1.0); // gece geçişlerinde tepe yapar
+    final rect = view.inflate(200);
+    if (dusk > 0.02) {
+      c.drawRect(
+          rect,
+          Paint()
+            ..color = Color.fromARGB((dusk * 70).round(), 255, 120, 40)
+            ..blendMode = BlendMode.softLight);
+      c.drawRect(rect, _p(Color.fromARGB((dusk * 38).round(), 255, 140, 60)));
+    }
+    if (n < 0.3) {
+      final k = 1 - n / 0.3;
+      c.drawRect(
+          rect,
+          Paint()
+            ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, [
+              Color.fromARGB((k * 46).round(), 255, 236, 170),
+              Color.fromARGB(0, 255, 236, 170),
+              Color.fromARGB((k * 34).round(), 20, 40, 80),
+            ], const [0, 0.5, 1])
+            ..blendMode = BlendMode.softLight);
+    }
+  }
+
   void _night(Canvas c, Rect view) {
     final n = g.night;
     if (n <= 0.01) return;
@@ -606,7 +827,7 @@ class WorldPainter extends CustomPainter {
           fi,
           Rect.fromLTWH(0, 0, fi.width.toDouble(), fi.height.toDouble()),
           const Rect.fromLTWH(0, 0, fogN * fogCell, fogN * fogCell),
-          Paint()..filterQuality = FilterQuality.low);
+          Paint()..filterQuality = FilterQuality.medium);
       return;
     }
     final c0 = (view.left / fogCell).floor().clamp(0, fogN - 1);
@@ -628,7 +849,30 @@ class WorldPainter extends CustomPainter {
 
   // ---------------------------------------------------------------- kaynaklar
 
+  Color _tintCol = const Color(0x00000000);
+  double _tintAmt = 0;
+  Color _lt(Color c) => _tintAmt <= 0 ? c : Color.lerp(c, _tintCol, _tintAmt)!;
+
   void _drawTree(Canvas c, ResNode r) {
+    final v = (r.id * 2654435761) % 1000 / 1000.0;
+    final autumn = g.mapType == MapType.forest ? v > 0.86 : v > 0.95;
+    if (autumn) {
+      _tintCol = v > 0.93 ? const Color(0xFFD9822B) : const Color(0xFFC9A227);
+      _tintAmt = 0.55;
+    } else if (v < 0.3) {
+      _tintCol = const Color(0xFF6FA83A);
+      _tintAmt = 0.22;
+    } else if (v > 0.75) {
+      _tintCol = const Color(0xFF1C4A2A);
+      _tintAmt = 0.2;
+    } else {
+      _tintAmt = 0;
+    }
+    _drawTreeArt(c, r);
+    _tintAmt = 0;
+  }
+
+  void _drawTreeArt(Canvas c, ResNode r) {
     final k = 0.6 + 0.4 * (r.amount / r.maxAmount).clamp(0.0, 1.0);
     final sway = sin(t * 1.3 + r.id) * 1.6;
     final x = r.x, y = r.y;
@@ -647,26 +891,26 @@ class WorldPainter extends CustomPainter {
         c.drawPath(
             path,
             _p(i == 0
-                ? const Color(0xFF1F4A26)
-                : (i == 1 ? const Color(0xFF285C30) : const Color(0xFF32703A))));
+                ? _lt(const Color(0xFF1F4A26))
+                : (i == 1 ? _lt(const Color(0xFF285C30)) : _lt(const Color(0xFF32703A)))));
       }
     } else {
       final cx = x + sway;
-      final ol = _p(const Color(0xFF173A17));
+      final ol = _p(_lt(const Color(0xFF173A17)));
       c.drawCircle(Offset(cx, y - 18 * k), 17.5 * k, ol);
       c.drawCircle(Offset(cx - 7 * k, y - 14 * k), 11.5 * k, ol);
       c.drawCircle(Offset(cx + 7 * k, y - 15 * k), 11.5 * k, ol);
-      c.drawCircle(Offset(cx, y - 18 * k), 16 * k, _p(const Color(0xFF2B5E2B)));
+      c.drawCircle(Offset(cx, y - 18 * k), 16 * k, _p(_lt(const Color(0xFF2B5E2B))));
       c.drawCircle(
-          Offset(cx - 7 * k, y - 14 * k), 10 * k, _p(const Color(0xFF2F6A2F)));
+          Offset(cx - 7 * k, y - 14 * k), 10 * k, _p(_lt(const Color(0xFF2F6A2F))));
       c.drawCircle(
-          Offset(cx + 7 * k, y - 15 * k), 10 * k, _p(const Color(0xFF2F6A2F)));
+          Offset(cx + 7 * k, y - 15 * k), 10 * k, _p(_lt(const Color(0xFF2F6A2F))));
       c.drawCircle(
-          Offset(cx - 3 * k, y - 24 * k), 9 * k, _p(const Color(0xFF3F8A3B)));
+          Offset(cx - 3 * k, y - 24 * k), 9 * k, _p(_lt(const Color(0xFF3F8A3B))));
       c.drawCircle(
-          Offset(cx - 6 * k, y - 26 * k), 4 * k, _p(const Color(0x5592C76F)));
+          Offset(cx - 6 * k, y - 26 * k), 4 * k, _p(_lt(const Color(0x5592C76F))));
       c.drawCircle(
-          Offset(cx + 6 * k, y - 20 * k), 3 * k, _p(const Color(0x3392C76F)));
+          Offset(cx + 6 * k, y - 20 * k), 3 * k, _p(_lt(const Color(0x3392C76F))));
       if (r.id % 4 == 1) {
         for (final o in const [Offset(-6, -16), Offset(5, -12), Offset(1, -22)]) {
           c.drawCircle(Offset(cx + o.dx * k, y + o.dy * k), 1.8,
@@ -977,15 +1221,34 @@ class WorldPainter extends CustomPainter {
             3 + ph * 8,
             _p(Color.fromARGB(((1 - ph) * 110).round(), 60, 55, 50)));
       }
-      if (fire) {
-        final f = sin(t * 10 + b.id) * 2;
-        final fx = b.x + s.size * 0.15, fy = b.y - s.size * 0.15;
-        final path = Path()
-          ..moveTo(fx - 5, fy + 4)
-          ..quadraticBezierTo(fx - 4, fy - 6, fx + f * 0.4, fy - 13 - f)
-          ..quadraticBezierTo(fx + 4, fy - 6, fx + 5, fy + 4)
-          ..close();
-        c.drawPath(path, _p(const Color(0xDDFF8F00)));
+      if (fire || b.hp < b.maxHp * 0.4) {
+        final spots = fire ? 3 : 1;
+        for (var i = 0; i < spots; i++) {
+          final fx = b.x + s.size * (i == 0 ? 0.15 : (i == 1 ? -0.22 : 0.0));
+          final fy = b.y - s.size * (i == 2 ? 0.32 : 0.12);
+          final sc = (s.size / 50).clamp(0.7, 1.8) * (i == 0 ? 1.0 : 0.8);
+          c.drawCircle(
+              Offset(fx, fy - 6 * sc),
+              20 * sc,
+              Paint()
+                ..shader = ui.Gradient.radial(Offset(fx, fy - 6 * sc), 20 * sc,
+                    [Color.fromARGB((90 + sin(t * 9 + i) * 25).round(), 255, 150, 40), const Color(0x00FF9628)]));
+          for (var j = 0; j < 3; j++) {
+            final f = sin(t * (11 + j * 2) + b.id + i * 1.7) * 2.2;
+            final h = (16 - j * 4.0 + f) * sc, wd = (7 - j * 2.0) * sc;
+            final path = Path()
+              ..moveTo(fx - wd, fy + 3)
+              ..quadraticBezierTo(fx - wd * 0.9, fy - h * 0.45, fx + f * 0.5, fy - h)
+              ..quadraticBezierTo(fx + wd * 0.9, fy - h * 0.45, fx + wd, fy + 3)
+              ..close();
+            c.drawPath(path, _p(j == 0 ? const Color(0xEEE64A19) : (j == 1 ? const Color(0xEEFFA000) : const Color(0xEEFFF176))));
+          }
+          for (var j = 0; j < 4; j++) {
+            final ph = (t * 0.9 + j * 0.25 + i * 0.13) % 1.0;
+            c.drawCircle(Offset(fx + sin(ph * 9 + j) * 6 * sc, fy - 10 * sc - ph * 38 * sc), 1.3,
+                _p(Color.fromARGB(((1 - ph) * 255).round(), 255, 200, 90)));
+          }
+        }
       }
     }
     if (b.kind == BuildKind.hearth && (b.garrison.isNotEmpty || b.alarm)) {

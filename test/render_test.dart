@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -10,12 +11,20 @@ import 'package:ilk_nesil/setup.dart';
 
 // Bu test oyunu çizer ve ekran görüntülerini günlüğe yazar (geliştirme için).
 
+Future<ui.Image> fogImage(Game g) {
+  final c = Completer<ui.Image>();
+  ui.decodeImageFromPixels(buildFogPixels(g), fogN * fogUp, fogN * fogUp,
+      ui.PixelFormat.rgba8888, c.complete);
+  return c.future;
+}
+
 Future<void> shot(String name, Game g, double cx, double cy, double zoom,
-    {Size size = const Size(900, 500)}) async {
+    {Size size = const Size(900, 500), Set<int>? sel}) async {
   final rec = ui.PictureRecorder();
   final c = Canvas(rec);
+  final fog = await fogImage(g);
   final p = WorldPainter(g, cx - size.width / zoom / 2, cy - size.height / zoom / 2,
-      zoom, <int>{}, null, null, false, null, null, null);
+      zoom, sel ?? <int>{}, null, null, false, null, fog, null);
   p.paint(c, size);
   final img =
       await rec.endRecording().toImage(size.width.toInt(), size.height.toInt());
@@ -295,23 +304,142 @@ void main() {
       log('golun karsisina yuruyus: ${walker.state == UState.idle ? "BASARILI" : "BASARISIZ"} '
           '(${tt.toStringAsFixed(1)} sn), suya girdi mi: $wet');
 
-      // ---------------- sahne 2: rakip köyü (ilerlemiş oyun)
+      // ---------------- sahne 2: rakip köyü (ilerlemiş oyun, zor)
       final g3 = Game(11, Difficulty.zor);
-      for (var i = 0; i < 20 * 60 * 9; i++) {
-        g3.update(0.05);
+      for (var i = 0; i < 10 * 60 * 9; i++) {
+        g3.update(0.1);
         if (g3.winner != null) break;
       }
-      final ef = g3.fac[Team.enemy]!;
-      log('rakip kaynak: yiyecek ${ef.food.round()} odun ${ef.wood.round()} tas ${ef.stone.round()} '
-          'altin ${ef.gold.round()}, koylu ${g3.ents.values.where((e) => e is Unit && e.team == Team.enemy && e.kind == UnitKind.villager).length}, '
-          'oyuncu yenildi mi: ${g3.winner}');
       final eh = g3.findBuilding(Team.enemy, BuildKind.hearth);
-      log('9 dk sonra rakip: cag ${g3.fac[Team.enemy]!.age}, nufus ${g3.fac[Team.enemy]!.pop}, '
-          'duvar ${g3.ents.values.where((e) => e is Building && e.team == Team.enemy && isWall(e.kind)).length}');
       revealAll(g3);
       if (eh != null) await shot('rakip_koy', g3, eh.x, eh.y, 0.8);
-      final ph = g3.findBuilding(Team.player, BuildKind.hearth);
-      if (ph != null) await shot('oyuncu_koy_baslangic', g3, ph.x, ph.y, 1.0);
+      // akşam ışığı ve yanan binalar
+      if (eh != null) {
+        var k = 0;
+        for (final e in g3.ents.values) {
+          if (e is Building && e.team == Team.enemy && e.built && !isWall(e.kind) &&
+              e.kind != BuildKind.hearth && k < 3 && (e.x - eh.x).abs() < 300 && (e.y - eh.y).abs() < 200) {
+            e.hp = e.maxHp * (k == 0 ? 0.15 : 0.35);
+            k++;
+          }
+        }
+        g3.time = dayLength * 0.557;
+        await shot('aksam_yangin', g3, eh.x, eh.y, 1.1);
+        g3.time = dayLength * 0.75;
+        await shot('gece', g3, eh.x, eh.y, 1.1);
+      }
+    });
+  });
+
+  testWidgets('bot zekasi', (tester) async {
+    await tester.runAsync(() async {
+      String kinds(Game g, Team t) {
+        final m = <String, int>{};
+        for (final e in g.ents.values) {
+          if (e is Unit && !e.dead && e.team == t && !isAnimal(e.kind)) {
+            m[e.kind.name] = (m[e.kind.name] ?? 0) + 1;
+          }
+        }
+        return m.entries.map((e) => '${e.key}:${e.value}').join(' ');
+      }
+
+      String blds(Game g, Team t) {
+        final m = <String, int>{};
+        for (final e in g.ents.values) {
+          if (e is Building && !e.dead && e.team == t && !isWall(e.kind)) {
+            m[e.kind.name] = (m[e.kind.name] ?? 0) + 1;
+          }
+        }
+        return m.entries.map((e) => '${e.key}:${e.value}').join(' ');
+      }
+
+      // 1) üç zorlukta ekonomi ve gelişme (oyuncu pasif, ocağı yıkılmaz)
+      for (final d in Difficulty.values) {
+        final gb = Game(11, d);
+        final ph = hearthOf(gb, Team.player);
+        ph.maxHp = 1e8;
+        ph.hp = 1e8;
+        var first = -1.0;
+        final ages = <String>[];
+        var lastAge = 1;
+        for (var i = 0; i < 10 * 60 * 16; i++) {
+          gb.update(0.1);
+          if (first < 0 && gb.botAttacks > 0) first = gb.time;
+          final a = gb.fac[Team.enemy]!.age;
+          if (a != lastAge) {
+            ages.add('cag$a@${(gb.time / 60).toStringAsFixed(1)}dk');
+            lastAge = a;
+          }
+        }
+        final f = gb.fac[Team.enemy]!;
+        log('BOT ${d.name}: ${ages.join(", ")} | ilk saldiri ${(first / 60).toStringAsFixed(1)} dk, saldiri ${gb.botAttacks}, geri cekilme ${gb.botRetreats}');
+        log('BOT ${d.name} birlikler: ${kinds(gb, Team.enemy)}');
+        log('BOT ${d.name} binalar: ${blds(gb, Team.enemy)}');
+        log('BOT ${d.name} gelistirme: ${f.techs.map((t) => t.name).join(",")} | kaynak y${f.food.round()} o${f.wood.round()} t${f.stone.round()} a${f.gold.round()} | toplanan ${f.gathered.round()}');
+      }
+
+      // 2) karşı birlik seçimi: oyuncunun ordusuna göre
+      for (final pk in [UnitKind.horseman, UnitKind.archer, UnitKind.spearman]) {
+        final gc = Game(12, Difficulty.zor);
+        final ph = hearthOf(gc, Team.player);
+        for (var i = 0; i < 14; i++) {
+          gc.addUnit(Team.player, pk, ph.x + (i % 7) * 20, ph.y - 120 - (i ~/ 7) * 20);
+        }
+        final f = gc.fac[Team.enemy]!;
+        f.age = 3;
+        f.food = 5000;
+        f.wood = 5000;
+        f.gold = 5000;
+        f.stone = 500;
+        final eh2 = hearthOf(gc, Team.enemy);
+        gc.addBuilding(Team.enemy, BuildKind.tent, eh2.x - 130, eh2.y + 40, built: true);
+        gc.addBuilding(Team.enemy, BuildKind.tent, eh2.x + 40, eh2.y + 130, built: true);
+        for (var i = 0; i < 6; i++) {
+          gc.addBuilding(Team.enemy, BuildKind.hut, eh2.x - 200 + i * 45, eh2.y - 170, built: true);
+        }
+        for (var i = 0; i < 10 * 150; i++) {
+          gc.update(0.1);
+        }
+        log('KARSI ${pk.name} x14 -> bot: ${kinds(gc, Team.enemy)}');
+      }
+
+      // 3) savunma ve geri çekilme: oyuncunun güçlü ordusuna saldıran bot
+      final gr = Game(13, Difficulty.zor);
+      final prh = hearthOf(gr, Team.player);
+      final erh = hearthOf(gr, Team.enemy);
+      for (var i = 0; i < 26; i++) {
+        gr.addUnit(Team.player, UnitKind.guard, prh.x - 120 + (i % 9) * 26, prh.y - 160 - (i ~/ 9) * 26);
+      }
+      for (var i = 0; i < 9; i++) {
+        gr.addUnit(Team.enemy, UnitKind.spearman, erh.x - 60 + (i % 3) * 25, erh.y + 90 + (i ~/ 3) * 25);
+      }
+      gr.time = 300;
+      var survivors = 0;
+      for (var i = 0; i < 10 * 200; i++) {
+        gr.update(0.1);
+      }
+      survivors = gr.ents.values.where((e) => e is Unit && !e.dead && e.team == Team.enemy && e.kind == UnitKind.spearman).length;
+      log('GERI CEKILME: saldiri ${gr.botAttacks}, geri cekilme ${gr.botRetreats}, hayatta kalan mizrakli $survivors / 9');
+
+      // 4) köy savunması: oyuncu askerleri rakip köylülere gidiyor
+      final gd = Game(14, Difficulty.orta);
+      final edh = hearthOf(gd, Team.enemy);
+      for (var i = 0; i < 5; i++) {
+        gd.addUnit(Team.enemy, UnitKind.archer, edh.x + 60 + i * 20, edh.y + 60);
+      }
+      final raiders = <Unit>[];
+      for (var i = 0; i < 4; i++) {
+        final u = gd.addUnit(Team.player, UnitKind.spearman, edh.x - 500 + i * 20, edh.y + 300);
+        raiders.add(u);
+        gd.orderAttackMove(u, edh.x, edh.y);
+      }
+      var defenders = 0;
+      for (var i = 0; i < 10 * 40; i++) {
+        gd.update(0.1);
+        final n = gd.ents.values.where((e) => e is Unit && e.team == Team.enemy && e.kind == UnitKind.archer && e.state == UState.attack).length;
+        defenders = max(defenders, n);
+      }
+      log('SAVUNMA: saldiran 4 mizrakli, savunan okcu (en fazla) $defenders / 5, hayatta kalan saldiran ${raiders.where((u) => !u.dead).length}');
     });
   });
 }

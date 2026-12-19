@@ -2907,29 +2907,48 @@ class Game {
 
   // ------------------------------------------------------------ bot
 
+  // ------------------------------------------------------------ bot zekası
+
+  /// Botun saldırı grubu (asker kimlikleri). Evde kalanlar savunma yapar.
+  final Set<int> _botArmy = {};
+  bool _botAttacking = false;
+  bool _botLaunched = false;
+  double _botLaunchAt = 0;
+  int _botLaunchN = 0;
+  double _botStageX = 0, _botStageY = 0;
+  int _botTargetId = -1;
+  double _botTradeT = 0;
+  int botAttacks = 0, botRetreats = 0;
+
+  /// 0 = kolay, 1 = orta, 2 = zor
+  int get _smart => diff.index;
+
+  double _power(Unit u) {
+    if (u.kind == UnitKind.priest || u.kind == UnitKind.villager) return 0;
+    final s = unitStats[u.kind]!;
+    return u.hp * (s.attack / s.cooldown + 1);
+  }
+
   void _botUpdate(double dt) {
     _botTimer += dt;
     if (_botTimer < cfg.think) return;
     _botTimer = 0;
     final f = fac[Team.enemy]!;
     Building? hearth;
-    Building? tent;
-    var tentPending = false;
-    var hutPending = false;
+    final tents = <Building>[];
+    final pending = <BuildKind, int>{};
+    final built = <BuildKind, int>{};
+    final damaged = <Building>[];
     final vills = <Unit>[];
     final mil = <Unit>[];
     for (final e in ents.values) {
       if (e.dead || e.team != Team.enemy) continue;
       if (e is Building) {
-        if (e.kind == BuildKind.hearth) hearth = e;
-        if (e.kind == BuildKind.tent) {
-          if (e.built) {
-            tent = e;
-          } else {
-            tentPending = true;
-          }
-        }
-        if (e.kind == BuildKind.hut && !e.built) hutPending = true;
+        final m = e.built ? built : pending;
+        m[e.kind] = (m[e.kind] ?? 0) + 1;
+        if (e.kind == BuildKind.hearth && e.built) hearth = e;
+        if (e.kind == BuildKind.tent && e.built) tents.add(e);
+        if (e.built && e.hp < e.maxHp * 0.7 && !isWall(e.kind)) damaged.add(e);
       } else if (e is Unit) {
         if (isAnimal(e.kind)) continue;
         if (e.kind == UnitKind.villager) {
@@ -2940,27 +2959,74 @@ class Game {
       }
     }
     if (hearth == null) return;
+    int has(BuildKind k) => (built[k] ?? 0) + (pending[k] ?? 0);
+    _botArmy.removeWhere((id) {
+      final u = ents[id];
+      return u == null || u.dead;
+    });
 
-    var threats = 0;
+    // ---------------- tehdit ve savunma
+    final threats = <Unit>[];
+    var threatPow = 0.0;
     for (final e in ents.values) {
-      if (e is Unit &&
-          e.team == Team.player &&
-          isSoldier(e.kind) &&
-          _dist(e, hearth) < 380) {
-        threats++;
+      if (e is! Unit || e.dead || e.team != Team.player || !isSoldier(e.kind)) continue;
+      var near = _dist(e, hearth) < 420;
+      if (!near && _smart >= 1) {
+        for (final v in vills) {
+          if (_dist(e, v) < 150) {
+            near = true;
+            break;
+          }
+        }
+      }
+      if (near) {
+        threats.add(e);
+        threatPow += _power(e);
       }
     }
-    if (!hearth.alarm && threats >= 3) {
+    final home = mil.where((m) => !_botArmy.contains(m.id)).toList();
+    if (threats.isNotEmpty) {
+      // evdeki askerler en yakın düşmana saldırır
+      for (final m in home) {
+        if (m.kind == UnitKind.priest) continue;
+        if (m.state == UState.attack) {
+          final t = ents[m.targetId];
+          if (t is Unit && t.team == Team.player) continue;
+        }
+        Unit? best;
+        var bd = 1e9;
+        for (final t in threats) {
+          if ((m.kind == UnitKind.ram || m.kind == UnitKind.trebuchet)) continue;
+          final d = _dist(m, t);
+          if (d < bd) {
+            bd = d;
+            best = t;
+          }
+        }
+        if (best != null) orderAttack(m, best);
+      }
+      // ordu uzaktaysa ve ev zor durumdaysa geri çağır
+      var homePow = 0.0;
+      for (final m in home) {
+        homePow += _power(m);
+      }
+      if (_smart >= 1 && _botAttacking && threatPow > homePow * 1.5 + 400) {
+        _botRecall('Karşı kabile ordusunu köyünü korumaya çağırdı!');
+      }
+    }
+    final alarmAt = _smart == 0 ? 3 : 2;
+    if (!hearth.alarm && threats.length >= alarmAt && threatPow > _homePow(home) * 0.8) {
       alarmOn(Team.enemy);
-    } else if (hearth.alarm && threats == 0) {
+    } else if (hearth.alarm && threats.isEmpty) {
       alarmOff(Team.enemy);
     }
 
+    // ---------------- ekonomi
+    _botRebalance(vills, hearth, f);
     for (final v in vills) {
       if (v.state == UState.idle && !hearth.alarm) _botAssign(v, hearth);
     }
 
-    // çağ atlama vakti geldiyse kaynak biriktir
     final ageTime =
         f.age == 1 ? cfg.age2 : (f.age == 2 ? cfg.age3 : cfg.age3 * 1.7);
     final saving = f.age < maxAge &&
@@ -2975,48 +3041,67 @@ class Game {
 
     final wantVills = cfg.vills + (f.age - 1) * cfg.villsPerAge;
     if (vills.length < wantVills &&
-        hearth.built &&
         hearth.queue.length < 2 &&
-        f.food >= needFood) {
+        f.food >= needFood + 50) {
       train(Team.enemy, hearth, UnitKind.villager);
     }
 
     if (f.age >= 2 && f.wood >= 60) {
-      var farms = 0;
-      var farmPending = false;
-      for (final e in ents.values) {
-        if (e is Building && e.team == Team.enemy && e.kind == BuildKind.farm) {
-          farms++;
-          if (!e.built) farmPending = true;
-        }
-      }
-      final natural = _nearestResourceAt(Team.enemy, ResType.food, hearth.x, hearth.y, 420);
+      final farms = has(BuildKind.farm);
+      final natural =
+          _nearestResourceAt(Team.enemy, ResType.food, hearth.x, hearth.y, 420);
       final want = natural == null ? vills.length ~/ 3 : vills.length ~/ 6;
-      if (!farmPending && farms < want) _botBuild(BuildKind.farm, hearth, vills);
+      if ((pending[BuildKind.farm] ?? 0) == 0 && farms < want) {
+        _botBuild(BuildKind.farm, hearth, vills);
+      }
     }
 
-    if (!hutPending &&
-        f.pop + 3 >= f.popCap &&
-        f.popCap < 60 &&
+    if ((pending[BuildKind.hut] ?? 0) == 0 &&
+        f.pop + 4 >= f.popCap &&
+        f.popCap < (_smart == 2 ? 90 : 60) &&
         vills.isNotEmpty) {
       _botBuild(BuildKind.hut, hearth, vills);
     }
 
-    if (f.age >= 2 &&
-        vills.length >= 10 &&
-        findBuilding(Team.enemy, BuildKind.temple) == null &&
-        !ents.values.any((e) =>
-            e is Building && e.team == Team.enemy && e.kind == BuildKind.temple)) {
+    // uzak kaynaklara depo
+    if (_smart >= 1 || f.age >= 2) _botCamps(vills, f, pending);
+
+    // demirci ve geliştirmeler
+    if (f.age >= 2 && vills.length >= 8 && has(BuildKind.smith) == 0) {
+      _botBuild(BuildKind.smith, hearth, vills);
+    }
+    if (!saving) _botResearch(hearth, f);
+
+    if (f.age >= 2 && vills.length >= 10 && has(BuildKind.temple) == 0) {
       _botBuild(BuildKind.temple, hearth, vills);
     }
-    if (hearth.built && hearth.hp < hearth.maxHp * 0.6) {
+    if (_smart >= 1 && f.age >= 3 && has(BuildKind.market) == 0 && f.wood >= 200) {
+      _botBuild(BuildKind.market, hearth, vills);
+    }
+    if (_smart >= 1 && (built[BuildKind.market] ?? 0) > 0) _botTrade(f, saving);
+
+    // hasar gören binaları onar (sadece tehlike yokken)
+    if (threats.isEmpty && damaged.isNotEmpty) {
+      final b = damaged.first;
+      var repairing = 0;
+      for (final v in vills) {
+        if (v.state == UState.build && v.targetId == b.id) repairing++;
+      }
+      for (final v in vills) {
+        if (repairing >= (b.kind == BuildKind.hearth ? 3 : 2)) break;
+        if (v.state == UState.gather && v.cargo < 3) {
+          orderBuild(v, b);
+          repairing++;
+        }
+      }
+    } else if (hearth.hp < hearth.maxHp * 0.6) {
       var repairing = 0;
       for (final v in vills) {
         if (v.state == UState.build && v.targetId == hearth.id) repairing++;
       }
       for (final v in vills) {
         if (repairing >= 3) break;
-        if (v.state != UState.build) {
+        if (v.state != UState.build && v.state != UState.garrison) {
           orderBuild(v, hearth);
           repairing++;
         }
@@ -3028,25 +3113,6 @@ class Game {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
-    } else if (false && _botPal >= 12 && _botGates < 4 && f.wood >= 40) {
-      final a = (_botGates * 3 + 1.5) / 12 * 2 * pi;
-      final gx = hearth.x + cos(a) * 270, gy = hearth.y + sin(a) * 270;
-      Building? best;
-      var bd = 40.0;
-      for (final e in ents.values) {
-        if (e is Building &&
-            e.team == Team.enemy &&
-            e.built &&
-            e.kind == BuildKind.palisade) {
-          final d = _d(e.x, e.y, gx, gy);
-          if (d < bd) {
-            bd = d;
-            best = e;
-          }
-        }
-      }
-      if (best != null) makeGate(Team.enemy, best);
-      _botGates++;
     } else if (diff != Difficulty.kolay &&
         f.age >= 2 &&
         _botPal >= 12 &&
@@ -3057,14 +3123,21 @@ class Game {
       }
     }
 
-    if (f.age >= 3 &&
-        f.stone >= 450 &&
-        !ents.values.any((e) =>
-            e is Building && e.team == Team.enemy && e.kind == BuildKind.castle)) {
+    // gözcü kuleleri: rakip yönüne
+    final wantTowers = _smart == 0 ? 0 : (_smart == 1 ? 1 : 2);
+    if (f.age >= 3 && has(BuildKind.tower) < wantTowers && f.stone >= 120 && !saving) {
+      final ph = hearthOf(Team.player);
+      final ang = ph == null ? 0.0 : atan2(ph.y - hearth.y, ph.x - hearth.x);
+      final off = has(BuildKind.tower) == 0 ? -0.5 : 0.5;
+      _botBuildAt(BuildKind.tower, hearth.x + cos(ang + off) * 210,
+          hearth.y + sin(ang + off) * 210, vills);
+    }
+
+    if (f.age >= 3 && f.stone >= 450 && has(BuildKind.castle) == 0) {
       _botBuild(BuildKind.castle, hearth, vills);
     }
     final castle = findBuilding(Team.enemy, BuildKind.castle);
-    if (castle != null && castle.built && castle.queue.isEmpty) {
+    if (castle != null && castle.built && castle.queue.isEmpty && !saving) {
       var trebs = 0;
       for (final m in mil) {
         if (m.kind == UnitKind.trebuchet) trebs++;
@@ -3073,8 +3146,9 @@ class Game {
           f.age >= 4 && trebs < 2 && rng.nextBool() ? UnitKind.trebuchet : UnitKind.guard);
     }
 
-    if (tent == null &&
-        !tentPending &&
+    final wantTents = _smart == 2 && f.age >= 3 ? 2 : 1;
+    if (has(BuildKind.tent) < wantTents &&
+        (pending[BuildKind.tent] ?? 0) == 0 &&
         vills.length >= 6 &&
         time > cfg.firstAttack * 0.5) {
       _botBuild(BuildKind.tent, hearth, vills);
@@ -3090,8 +3164,7 @@ class Game {
     if (f.age >= 4 &&
         f.wood >= 1000 &&
         f.stone >= 1000 &&
-        !ents.values.any((e) =>
-            e is Building && e.team == Team.enemy && e.kind == BuildKind.wonder)) {
+        has(BuildKind.wonder) == 0) {
       _botBuild(BuildKind.wonder, hearth, vills);
     }
 
@@ -3104,26 +3177,424 @@ class Game {
       if (priests < 2) train(Team.enemy, temple, UnitKind.priest);
     }
 
-    if (tent != null && tent.queue.length < 2 && !saving) {
-      final opts = <UnitKind>[UnitKind.spearman];
-      if (f.age >= 2) opts.add(UnitKind.archer);
-      if (f.age >= 3) opts.add(UnitKind.horseman);
-      var k = opts[rng.nextInt(opts.length)];
-      if (f.age >= 3 && rng.nextDouble() < 0.15) k = UnitKind.ram;
-      train(Team.enemy, tent, k);
+    if (!saving) {
+      for (final tent in tents) {
+        if (tent.queue.length < 2) train(Team.enemy, tent, _botPickUnit(f));
+      }
     }
 
-    if (mil.length >= _botWave && time > cfg.firstAttack) {
-      final target = findBuilding(Team.player, BuildKind.wonder) ??
-          findBuilding(Team.player, BuildKind.hearth);
-      if (target != null) {
-        for (final u in mil) {
-          orderAttackMove(u, target.x, target.y);
-        }
-        say('Karşı kabile saldırıya geçti! (${mil.length} asker)');
-      }
-      _botWave = min(30, _botWave + cfg.waveGrow);
+    _botWar(mil, hearth);
+  }
+
+  double _homePow(List<Unit> home) {
+    var p = 0.0;
+    for (final m in home) {
+      p += _power(m);
     }
+    return p;
+  }
+
+  Building? hearthOf(Team t) {
+    for (final e in ents.values) {
+      if (e is Building && !e.dead && e.team == t && e.kind == BuildKind.hearth) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  /// Oyuncunun ordusuna göre karşı birlik seçer.
+  UnitKind _botPickUnit(Faction f) {
+    final w = <UnitKind, double>{UnitKind.spearman: 1.0};
+    if (f.age >= 2) w[UnitKind.archer] = 1.0;
+    if (f.age >= 3) w[UnitKind.horseman] = 1.0;
+    if (_smart >= 1) {
+      var cav = 0, spear = 0, arch = 0, inf = 0, bld = 0;
+      for (final e in ents.values) {
+        if (e.dead || e.team != Team.player) continue;
+        if (e is Unit) {
+          switch (e.kind) {
+            case UnitKind.horseman:
+            case UnitKind.scout:
+              cav++;
+              break;
+            case UnitKind.spearman:
+              spear++;
+              break;
+            case UnitKind.archer:
+              arch++;
+              break;
+            case UnitKind.guard:
+              inf++;
+              break;
+            default:
+              break;
+          }
+        } else if (e is Building &&
+            (e.kind == BuildKind.tower || e.kind == BuildKind.castle)) {
+          bld++;
+        }
+      }
+      w[UnitKind.spearman] = w[UnitKind.spearman]! + cav * 1.6 + inf * 0.4;
+      if (w.containsKey(UnitKind.archer)) {
+        w[UnitKind.archer] = w[UnitKind.archer]! + spear * 1.4 + inf * 0.6;
+      }
+      if (w.containsKey(UnitKind.horseman)) {
+        w[UnitKind.horseman] = w[UnitKind.horseman]! + arch * 1.6 + spear * 0.2;
+      }
+      if (f.age >= 3) w[UnitKind.ram] = 0.15 + bld * 0.35;
+    } else if (f.age >= 3) {
+      w[UnitKind.ram] = 0.18;
+    }
+    // altın yetmiyorsa altınsız birlik
+    w.removeWhere((k, _) => f.gold < unitStats[k]!.gold + 20 && unitStats[k]!.gold > 0);
+    if (w.isEmpty) return UnitKind.spearman;
+    final tot = w.values.fold(0.0, (a, b) => a + b);
+    var r = rng.nextDouble() * tot;
+    for (final e in w.entries) {
+      r -= e.value;
+      if (r <= 0) return e.key;
+    }
+    return w.keys.first;
+  }
+
+  /// Ordu: topla, birlikte saldır, kötü giderse geri çekil.
+  void _botWar(List<Unit> mil, Building hearth) {
+    final fighters = mil
+        .where((m) => m.kind != UnitKind.priest)
+        .toList();
+    final ph = hearthOf(Team.player);
+    if (ph == null) return;
+    if (!_botAttacking) {
+      final idle = fighters.where((m) => m.state != UState.attack).toList();
+      if (idle.length >= _botWave && time > cfg.firstAttack) {
+        _botAttacking = true;
+        _botLaunched = false;
+        _botArmy
+          ..clear()
+          ..addAll(idle.map((m) => m.id));
+        for (final m in mil) {
+          if (m.kind == UnitKind.priest && _botArmy.length < idle.length + 2) {
+            _botArmy.add(m.id);
+          }
+        }
+        if (_smart == 0) {
+          _botLaunchAt = time;
+        } else {
+          // ortak toplanma noktası: iki köy arasında, kendi tarafımızda
+          final k = _smart == 2 ? 0.34 : 0.28;
+          _botStageX = hearth.x + (ph.x - hearth.x) * k;
+          _botStageY = hearth.y + (ph.y - hearth.y) * k;
+          for (final id in _botArmy) {
+            final u = ents[id] as Unit;
+            orderMove(u, _botStageX + (rng.nextDouble() - 0.5) * 80,
+                _botStageY + (rng.nextDouble() - 0.5) * 80);
+          }
+          _botLaunchAt = time + (_smart == 2 ? 14 : 20);
+        }
+      }
+      return;
+    }
+    final army = _botArmy.map((id) => ents[id] as Unit).toList();
+    final fightN = army.where((u) => u.kind != UnitKind.priest).length;
+    if (fightN < 2) {
+      _botAttacking = false;
+      _botArmy.clear();
+      return;
+    }
+    var cx = 0.0, cy = 0.0;
+    for (final u in army) {
+      cx += u.x;
+      cy += u.y;
+    }
+    cx /= army.length;
+    cy /= army.length;
+    if (!_botLaunched) {
+      final ready = army.every((u) => u.state != UState.move);
+      if (time >= _botLaunchAt || (ready && time >= _botLaunchAt - 8)) {
+        _botLaunched = true;
+        _botLaunchN = fightN;
+        botAttacks++;
+        final t = _botPickTarget(army, cx, cy);
+        _botTargetId = t?.id ?? -1;
+        for (final u in army) {
+          final tx = t?.x ?? ph.x, ty = t?.y ?? ph.y;
+          orderAttackMove(u, tx, ty);
+        }
+        say('Karşı kabile saldırıya geçti! ($fightN asker)');
+        _botWave = min(30, _botWave + cfg.waveGrow);
+      }
+      return;
+    }
+    // savaş sırasında güç dengesi
+    if (_smart >= 1) {
+      var ours = 0.0, theirs = 0.0;
+      for (final u in army) {
+        ours += _power(u);
+      }
+      for (final e in ents.values) {
+        if (e is Unit && !e.dead && e.team == Team.player && isSoldier(e.kind) &&
+            _d(e.x, e.y, cx, cy) < 320) {
+          theirs += _power(e);
+        }
+        if (e is Building && !e.dead && e.team == Team.player && e.built &&
+            (e.kind == BuildKind.tower || e.kind == BuildKind.castle) &&
+            _d(e.x, e.y, cx, cy) < 360) {
+          theirs += e.kind == BuildKind.castle ? 9000 : 3000;
+        }
+      }
+      if (fightN < _botLaunchN * 0.45 && ours < theirs * 0.6) {
+        botRetreats++;
+        _botRecall('Karşı kabile geri çekiliyor!');
+        return;
+      }
+    }
+    // hedef yıkıldıysa veya herkes boştaysa sıradaki hedef
+    final tgt = ents[_botTargetId];
+    final allIdle = army.every((u) => u.state == UState.idle || u.kind == UnitKind.priest);
+    if (tgt == null || tgt.dead || allIdle) {
+      final t = _botPickTarget(army, cx, cy);
+      if (t == null) return;
+      _botTargetId = t.id;
+      for (final u in army) {
+        if (u.state == UState.attack) continue;
+        orderAttackMove(u, t.x, t.y);
+      }
+    } else {
+      // din adamları ordunun arkasından gelsin
+      for (final u in army) {
+        if (u.kind == UnitKind.priest && _d(u.x, u.y, cx, cy) > 120) {
+          orderMove(u, cx + (rng.nextDouble() - 0.5) * 40, cy + (rng.nextDouble() - 0.5) * 40);
+        }
+      }
+    }
+  }
+
+  void _botRecall(String msg) {
+    final h = hearthOf(Team.enemy);
+    if (h == null) return;
+    for (final id in _botArmy) {
+      final u = ents[id];
+      if (u is Unit && !u.dead) {
+        orderMove(u, h.x + (rng.nextDouble() - 0.5) * 120, h.y + (rng.nextDouble() - 0.5) * 120);
+      }
+    }
+    _botArmy.clear();
+    _botAttacking = false;
+    _botLaunched = false;
+    say(msg);
+  }
+
+  /// Saldırı hedefi: anıt > (kuşatma varsa) ana binalar > korunmasız ekonomi binaları > ocak.
+  Entity? _botPickTarget(List<Unit> army, double cx, double cy) {
+    final wonder = findBuilding(Team.player, BuildKind.wonder);
+    if (wonder != null) return wonder;
+    final siege = army.any((u) => u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet);
+    Entity? best;
+    var bs = -1e9;
+    for (final e in ents.values) {
+      if (e.dead || e.team != Team.player) continue;
+      double score;
+      if (e is Building) {
+        if (isWall(e.kind)) continue;
+        switch (e.kind) {
+          case BuildKind.storage:
+          case BuildKind.farm:
+          case BuildKind.hut:
+          case BuildKind.market:
+            score = _smart >= 1 && !siege ? 260 : 60;
+            break;
+          case BuildKind.hearth:
+            score = siege ? 320 : 120;
+            break;
+          case BuildKind.tent:
+          case BuildKind.smith:
+          case BuildKind.temple:
+            score = 150;
+            break;
+          case BuildKind.tower:
+          case BuildKind.castle:
+            score = siege ? 200 : -200;
+            break;
+          default:
+            score = 80;
+        }
+      } else if (e is Unit && e.kind == UnitKind.villager && _smart == 2 && !siege) {
+        score = 230;
+      } else {
+        continue;
+      }
+      score -= _d(e.x, e.y, cx, cy) * 0.12;
+      if (score > bs) {
+        bs = score;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /// Toplanan kaynak oranları çağa göre; fazla stok olanın payı düşer.
+  Map<ResType, double> _botWants(Faction f) {
+    final w = switch (f.age) {
+      1 => {ResType.food: 0.6, ResType.wood: 0.4, ResType.gold: 0.0, ResType.stone: 0.0},
+      2 => {ResType.food: 0.45, ResType.wood: 0.33, ResType.gold: 0.14, ResType.stone: 0.08},
+      3 => {ResType.food: 0.4, ResType.wood: 0.28, ResType.gold: 0.2, ResType.stone: 0.12},
+      _ => {ResType.food: 0.34, ResType.wood: 0.28, ResType.gold: 0.2, ResType.stone: 0.18},
+    };
+    if (f.age >= 3 && f.stone < 450 && findBuilding(Team.enemy, BuildKind.castle) == null) {
+      w[ResType.stone] = w[ResType.stone]! + 0.08;
+    }
+    for (final r in ResType.values) {
+      if (_getRes(f, r) > 900) w[r] = w[r]! * 0.4;
+    }
+    return w;
+  }
+
+  Map<ResType, int> _botCounts(List<Unit> vills) {
+    final c = {for (final r in ResType.values) r: 0};
+    for (final v in vills) {
+      if (v.state == UState.gather || v.state == UState.returning) {
+        c[v.cargoType] = c[v.cargoType]! + 1;
+      }
+    }
+    return c;
+  }
+
+  ResType _botNeed(List<Unit> vills, Faction f) {
+    final w = _botWants(f);
+    final c = _botCounts(vills);
+    final n = max(1, vills.length);
+    ResType best = ResType.food;
+    var bd = -1e9;
+    for (final r in ResType.values) {
+      final d = w[r]! * n - c[r]!;
+      if (d > bd) {
+        bd = d;
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  void _botRebalance(List<Unit> vills, Building hearth, Faction f) {
+    if (_smart == 0 || vills.length < 6) return;
+    final w = _botWants(f);
+    final c = _botCounts(vills);
+    final n = vills.length;
+    ResType? over, under;
+    var od = 1.5, ud = 1.5;
+    for (final r in ResType.values) {
+      final d = c[r]! - w[r]! * n;
+      if (d > od) {
+        od = d;
+        over = r;
+      }
+      if (-d > ud) {
+        ud = -d;
+        under = r;
+      }
+    }
+    if (over == null || under == null) return;
+    for (final v in vills) {
+      if (v.state == UState.gather && v.cargoType == over && v.cargo < 4) {
+        final r = _nearestResourceAt(Team.enemy, under, v.x, v.y, 2400);
+        if (r != null) orderGather(v, r);
+        return;
+      }
+    }
+  }
+
+  void _botCamps(List<Unit> vills, Faction f, Map<BuildKind, int> pending) {
+    if ((pending[BuildKind.storage] ?? 0) > 0 || f.wood < 60) return;
+    var camps = 0;
+    for (final e in ents.values) {
+      if (e is Building && e.team == Team.enemy && !e.dead && e.kind == BuildKind.storage) camps++;
+    }
+    if (camps >= (_smart == 0 ? 2 : 5)) return;
+    for (final t in [ResType.wood, ResType.gold, ResType.stone]) {
+      var n = 0;
+      var sx = 0.0, sy = 0.0;
+      for (final v in vills) {
+        if (v.state != UState.gather && v.state != UState.returning) continue;
+        if (v.cargoType != t) continue;
+        final r = ents[v.targetId];
+        if (r == null) continue;
+        final d = _nearestDropoff(v);
+        if (d == null || _dist(d, r) > 240) {
+          n++;
+          sx += r.x;
+          sy += r.y;
+        }
+      }
+      if (n >= 3) {
+        _botBuildAt(BuildKind.storage, sx / n, sy / n, vills, near: 40);
+        return;
+      }
+    }
+  }
+
+  void _botResearch(Building hearth, Faction f) {
+    final order = <Tech>[
+      Tech.loom,
+      if (_smart >= 1) Tech.wheelbarrow,
+      Tech.axe,
+      Tech.basket,
+      if (_smart >= 1) Tech.pick,
+      if (_smart >= 1) Tech.armor,
+      if (_smart >= 1) Tech.bronzeTip,
+      if (_smart == 2) Tech.ironSword,
+      if (_smart == 2) Tech.chainMail,
+    ];
+    final smith = findBuilding(Team.enemy, BuildKind.smith);
+    for (final k in order) {
+      if (f.techs.contains(k)) continue;
+      final ti = techInfo[k]!;
+      final b = ti.at == BuildKind.hearth ? hearth : smith;
+      if (b == null || !b.built || b.queue.isNotEmpty) continue;
+      if (f.age < ti.minAge) continue;
+      if (f.food < ti.food + 60 || f.wood < ti.wood + 40 || f.gold < ti.gold) continue;
+      if (research(Team.enemy, b, k) == null) return;
+    }
+  }
+
+  void _botTrade(Faction f, bool saving) {
+    if (time - _botTradeT < 6) return;
+    final needGold = f.gold < 150 && (saving || f.age >= 3);
+    if (!needGold) return;
+    for (final r in [ResType.wood, ResType.food, ResType.stone]) {
+      final limit = r == ResType.stone ? 700 : 650;
+      if (_getRes(f, r) > limit) {
+        trade(Team.enemy, r, false);
+        _botTradeT = time;
+        return;
+      }
+    }
+  }
+
+  bool _botBuildAt(BuildKind k, double x, double y, List<Unit> vills, {double near = 60}) {
+    if (costError(Team.enemy, k) != null) return false;
+    Unit? builder;
+    var bd = 1e9;
+    for (final v in vills) {
+      if (v.state == UState.build || v.state == UState.garrison) continue;
+      final d = _d(v.x, v.y, x, y);
+      if (d < bd) {
+        bd = d;
+        builder = v;
+      }
+    }
+    if (builder == null) return false;
+    for (var i = 0; i < 24; i++) {
+      final a = rng.nextDouble() * 2 * pi;
+      final r = near * (0.3 + i / 24 * 1.4);
+      final px = (x + cos(a) * r).clamp(60.0, worldW - 60).toDouble();
+      final py = (y + sin(a) * r).clamp(60.0, worldH - 60).toDouble();
+      if (canPlace(Team.enemy, k, px, py) == null) {
+        place(Team.enemy, k, px, py, [builder]);
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _botWallArc(BuildKind k, Building hearth, double r, int step,
@@ -3176,9 +3647,9 @@ class Game {
         return;
       }
     }
-    final first = _pickResType(Team.enemy);
-    Entity? r =
-        _nearestResourceAt(Team.enemy, first, hearth.x, hearth.y, 3000);
+    final f = fac[Team.enemy]!;
+    final first = _smart == 0 ? _pickResType(Team.enemy) : _botNeed(_botVills(), f);
+    Entity? r = _nearestResourceAt(Team.enemy, first, v.x, v.y, 3000);
     if (r == null) {
       for (final t in ResType.values) {
         r = _nearestResourceAt(Team.enemy, t, hearth.x, hearth.y, 3000);
@@ -3187,6 +3658,11 @@ class Game {
     }
     if (r != null) orderGather(v, r);
   }
+
+  List<Unit> _botVills() => ents.values
+      .whereType<Unit>()
+      .where((u) => !u.dead && u.team == Team.enemy && u.kind == UnitKind.villager)
+      .toList();
 
   bool _botBuild(BuildKind k, Building hearth, List<Unit> vills) {
     if (costError(Team.enemy, k) != null) return false;
