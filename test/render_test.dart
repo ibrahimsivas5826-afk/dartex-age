@@ -421,6 +421,61 @@ void main() {
       survivors = gr.ents.values.where((e) => e is Unit && !e.dead && e.team == Team.enemy && e.kind == UnitKind.spearman).length;
       log('GERI CEKILME: saldiri ${gr.botAttacks}, geri cekilme ${gr.botRetreats}, hayatta kalan mizrakli $survivors / 9');
 
+      // 5) nehir haritası: köşedeki askerler karşı kıyıdaki hedefe geçitten ulaşabiliyor mu?
+      final gv = Game(3, Difficulty.zor, mapType: MapType.river);
+      double fx = 0, fy = 0;
+      // batı kıyısında, sağ alt köşeye yakın kara noktası
+      for (var k = 0; k < 400; k++) {
+        final x = worldW - 260.0 - (k % 20) * 10, y = worldH - 80.0 - (k ~/ 20) * 10;
+        if (y - x > 140 && !gv.isWater(x, y) && !gv.waterBetween(x, y, x - 1, y + 1)) {
+          fx = x;
+          fy = y;
+          break;
+        }
+      }
+      final mk = gv.addBuilding(Team.player, BuildKind.market, fx, fy, built: true);
+      final squad = <Unit>[];
+      for (var i = 0; i < 10; i++) {
+        final x = worldW - 90.0 - (i % 3) * 20, y = worldH - 520.0 + (i ~/ 3) * 20;
+        squad.add(gv.addUnit(Team.enemy, UnitKind.spearman, x, y));
+      }
+      for (final u in squad) {
+        gv.orderAttackMove(u, mk.x, mk.y);
+      }
+      var reach = -1.0;
+      for (var i = 0; i < 10 * 150; i++) {
+        gv.update(0.1);
+        if (reach < 0 && squad.any((u) => !u.dead && (u.x - mk.x).abs() + (u.y - mk.y).abs() < 90)) reach = gv.time;
+        if (mk.dead) break;
+      }
+      final corner = squad.where((u) => !u.dead && u.x > worldW - 140 && u.y > worldH - 140).length;
+      log('NEHIR KOSE: pazar ${fx.round()},${fy.round()} | hedefe varis ${reach < 0 ? "YOK" : "${reach.toStringAsFixed(0)} sn"} | pazar yikildi: ${mk.dead} | koseye sikisan $corner');
+      revealAll(gv);
+      await shot('nehir_kose', gv, worldW - 450, worldH - 280, 0.7);
+
+      // 6) nehir haritasında bot (zor) 14 dk: takılan asker var mı?
+      final gw = Game(3, Difficulty.zor, mapType: MapType.river);
+      final pwh = hearthOf(gw, Team.player);
+      pwh.maxHp = 1e8;
+      pwh.hp = 1e8;
+      final lastPos = <int, List<double>>{};
+      var maxStuck = 0;
+      for (var i = 0; i < 10 * 60 * 14; i++) {
+        gw.update(0.1);
+        if (i % 300 == 0) {
+          var stuck = 0;
+          for (final e in gw.ents.values) {
+            if (e is! Unit || e.dead || e.team != Team.enemy || !isSoldier(e.kind)) continue;
+            final lp = lastPos[e.id];
+            final busy = e.state == UState.move || e.state == UState.attackMove || (e.state == UState.attack && !e.working);
+            if (lp != null && busy && (lp[0] - e.x).abs() + (lp[1] - e.y).abs() < 10) stuck++;
+            lastPos[e.id] = [e.x, e.y];
+          }
+          maxStuck = max(maxStuck, stuck);
+        }
+      }
+      log('NEHIR BOT: saldiri ${gw.botAttacks}, en fazla takili asker $maxStuck, birlikler: ${kinds(gw, Team.enemy)}');
+
       // 4) köy savunması: oyuncu askerleri rakip köylülere gidiyor
       final gd = Game(14, Difficulty.orta);
       final edh = hearthOf(gd, Team.enemy);

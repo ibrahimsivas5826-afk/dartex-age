@@ -289,6 +289,7 @@ class Unit extends Entity {
   double homeX = 0, homeY = 0;
   /// Kendiliğinden düşman gördü (emir değil): çok uzaklaşırsa yerine döner.
   bool autoT = false;
+  double chkX = 0, chkY = 0, chkT = 0, stuckT = 0;
   double sfxT = 0;
   int blockedBy = -1;
   double blockT = 0;
@@ -1952,6 +1953,14 @@ class Game {
       for (var i = 0; i < g.length; i++) {
         if (water[i] == 1) g[i] = 1;
       }
+      // harita dışındaki hücreler kapalı (yoksa yol haritanın dışından dolanır)
+      final lastX = ((worldW - 8) / wallSeg).floor();
+      final lastY = ((worldH - 8) / wallSeg).floor();
+      for (var cy = 0; cy < gridN; cy++) {
+        for (var cx = 0; cx < gridN; cx++) {
+          if (cx > lastX || cy > lastY) g[cy * gridN + cx] = 1;
+        }
+      }
       _grid[t] = g;
     }
   }
@@ -2112,6 +2121,7 @@ class Game {
     for (final e in ents.values) {
       if (e is! Unit || e.dead) continue;
       if (e.pathCd > 0) e.pathCd -= dt;
+      _stuckCheck(e, dt);
       var blocked = -1;
       var ownBlock = false;
       var waterBlock = false;
@@ -2204,6 +2214,54 @@ class Game {
     }
   }
 
+
+  /// Bir yere takılıp ilerleyemeyen birimi kurtarır: önce yeniden yol arar, olmazsa vazgeçer.
+  void _stuckCheck(Unit e, double dt) {
+    e.chkT += dt;
+    if (e.chkT < 2) return;
+    final moved = _d(e.x, e.y, e.chkX, e.chkY);
+    e.chkX = e.x;
+    e.chkY = e.y;
+    e.chkT = 0;
+    final active = e.state == UState.move ||
+        e.state == UState.attackMove ||
+        (e.state == UState.attack && !e.working);
+    if (!active || isAnimal(e.kind) || moved > 6) {
+      e.stuckT = 0;
+      return;
+    }
+    e.stuckT += 2;
+    if (e.stuckT >= 12) {
+      e.stuckT = 0;
+      e.hasWp = false;
+      e.path = const [];
+      if (e.state == UState.attack) {
+        _afterTarget(e);
+        if (e.state == UState.attackMove) {
+          e.state = UState.idle;
+          e.hasDest = false;
+        }
+      } else {
+        e.state = UState.idle;
+        e.hasDest = false;
+      }
+    } else if (e.stuckT >= 4) {
+      e.hasWp = false;
+      e.path = const [];
+      e.pathCd = 0;
+      e.blockT = max(e.blockT, 1.6);
+    }
+  }
+
+  /// İki nokta arasında su var mı (nehir/göl karşısı)?
+  bool waterBetween(double x0, double y0, double x1, double y1) {
+    final d = _d(x0, y0, x1, y1);
+    final n = max(1, (d / 12).ceil());
+    for (var k = 1; k < n; k++) {
+      if (isWater(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return true;
+    }
+    return false;
+  }
 
   void _separate(double dt) {
     final us = <Unit>[];
@@ -2584,7 +2642,7 @@ class Game {
     if (u.scan > 0) return;
     u.scan = 0.4;
     final t = _nearestEnemy(u, 180);
-    if (t != null) {
+    if (t != null && (_dist(u, t) - t.radius <= unitStats[u.kind]!.range + 10 || !waterBetween(u.x, u.y, t.x, t.y))) {
       u.targetId = t.id;
       u.state = UState.attack;
       if (!isAnimal(u.kind)) {
@@ -2600,7 +2658,7 @@ class Game {
     if (u.scan <= 0) {
       u.scan = 0.4;
       final t = _nearestEnemy(u, 180);
-      if (t != null) {
+      if (t != null && (_dist(u, t) - t.radius <= unitStats[u.kind]!.range + 10 || !waterBetween(u.x, u.y, t.x, t.y))) {
         u.targetId = t.id;
         u.state = UState.attack;
         return;
