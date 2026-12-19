@@ -568,10 +568,14 @@ void main() {
       if (spot != null) {
         final dock = gs.addBuilding(Team.player, BuildKind.dock, spot.x, spot.y, built: true);
         log('liman kurulabilir mi (bos yer): ${gs.spaceError(BuildKind.dock, spot.x, spot.y)}');
-        for (var i = 0; i < 2; i++) {
-          gs.train(Team.player, dock, UnitKind.fishShip);
+        for (var i = 0; i < 6; i++) {
+          gs.addBuilding(Team.player, BuildKind.hut, psh.x - 150 + i * 50, psh.y + 160, built: true);
         }
-        gs.train(Team.player, dock, UnitKind.warShip);
+        gs.update(0.1);
+        final r1 = gs.train(Team.player, dock, UnitKind.fishShip);
+        final r2 = gs.train(Team.player, dock, UnitKind.fishShip);
+        final r3 = gs.train(Team.player, dock, UnitKind.warShip);
+        log('gemi uretimi: $r1 / $r2 / $r3, kuyruk ${dock.queue.length}, nufus ${pf.pop}/${pf.popCap}');
         final food0 = pf.food;
         for (var i = 0; i < 10 * 120; i++) {
           gs.update(0.1);
@@ -580,7 +584,7 @@ void main() {
         final onLand = ships.where((u) => !gs.isWater(u.x, u.y)).length;
         log('GEMI: ${ships.map((u) => "${u.kind.name}(${u.state.name})").join(", ")} | karada olan: $onLand | balik getirilen yiyecek: ${(pf.food - food0).round()}');
         // savaş gemisi rakip balıkçı gemisine saldırır
-        final war = ships.firstWhere((u) => u.kind == UnitKind.warShip);
+        final war = ships.where((u) => u.kind == UnitKind.warShip).firstOrNull ?? gs.addUnit(Team.player, UnitKind.warShip, gs.dockWater(spot.x, spot.y)!.x, gs.dockWater(spot.x, spot.y)!.y);
         final wpt = gs.dockWater(spot.x, spot.y)!;
         Offset2? far;
         for (var gy = 0; gy < Game.gridN && far == null; gy++) {
