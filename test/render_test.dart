@@ -533,6 +533,28 @@ void main() {
         log('HARITA ${mt.name} BOT: saldiri ${gw.botAttacks}, en fazla takili $maxStuck, kenarda $maxEdge | ${kinds(gw, Team.enemy)} | ${blds(gw, Team.enemy)}');
       }
 
+      // 7) çoklu bot: 3 bot, herkes herkese ve birlikte
+      for (final al in [false, true]) {
+        final gm = Game(21, Difficulty.orta, bots: 3, allied: al, mapType: MapType.plains);
+        final pmh = hearthOf(gm, Team.player);
+        pmh.maxHp = 1e8;
+        pmh.hp = 1e8;
+        for (var i = 0; i < 10 * 60 * 12; i++) {
+          gm.update(0.1);
+        }
+        final parts = <String>[];
+        for (final t in gm.bots) {
+          final f = gm.fac[t]!;
+          final h = gm.findBuilding(t, BuildKind.hearth);
+          parts.add('${t.name}: cag ${f.age}, ocak ${h == null ? "YIKILDI" : "var"}, oldurme ${f.kills}, yikim ${f.razed}, ${kinds(gm, t)}');
+        }
+        log('COKLU BOT (${al ? "birlikte" : "herkes herkese"}): saldiri ${gm.botAttacks} | ${parts.join(" || ")}');
+        if (!al) {
+          revealAll(gm);
+          await shot('coklu_bot_harita', gm, worldW / 2, worldH / 2, 500 / worldH);
+        }
+      }
+
       // 4) köy savunması: oyuncu askerleri rakip köylülere gidiyor
       final gd = Game(14, Difficulty.orta);
       final edh = hearthOf(gd, Team.enemy);

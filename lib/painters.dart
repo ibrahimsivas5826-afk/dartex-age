@@ -9,7 +9,20 @@ import 'game.dart';
 const Color playerCol = Color(0xFF3F7FD6);
 const Color enemyCol = Color(0xFFD64545);
 
-Color teamColor(Team t) => t == Team.player ? playerCol : enemyCol;
+const Color enemy2Col = Color(0xFF8E44AD);
+const Color enemy3Col = Color(0xFFE5A50A);
+Color teamColor(Team t) {
+  switch (t) {
+    case Team.player:
+      return playerCol;
+    case Team.enemy2:
+      return enemy2Col;
+    case Team.enemy3:
+      return enemy3Col;
+    default:
+      return enemyCol;
+  }
+}
 
 /// Sis çözünürlüğü çarpanı: sis hücreleri büyütülüp yumuşatılır.
 const int fogUp = 4;
@@ -230,20 +243,21 @@ class WorldPainter extends CustomPainter {
   static double _groundW = 0;
   static const double _gScale = 0.32;
 
-  static ui.Image _bakeGround() {
+  static int _groundKey = 0;
+
+  static ui.Image _bakeGround(Game g) {
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);
     c.scale(_gScale);
     final r = Random(11);
-    c.drawRect(Rect.fromLTWH(0, 0, worldW, worldH),
-        Paint()..color = const Color(0xFF6A8E48));
-    const tones = [
-      Color(0x30FFF3B0),
-      Color(0x302E5A1E),
-      Color(0x28A8C868),
-      Color(0x1E1E3A12),
-      Color(0x22C9B370),
-    ];
+    final theme = mapTheme(g.mapType);
+    final base = [const Color(0xFF6A8E48), const Color(0xFFD8B878), const Color(0xFFE8EEF2)][theme];
+    c.drawRect(Rect.fromLTWH(0, 0, worldW, worldH), Paint()..color = base);
+    final tones = [
+      const [Color(0x30FFF3B0), Color(0x302E5A1E), Color(0x28A8C868), Color(0x1E1E3A12), Color(0x22C9B370)],
+      const [Color(0x30FFF0C0), Color(0x30A07840), Color(0x28E8C890), Color(0x20805A30), Color(0x22C9A060)],
+      const [Color(0x40FFFFFF), Color(0x28A8B8C8), Color(0x30D0E0F0), Color(0x1E708090), Color(0x22B8C8D8)],
+    ][theme];
     for (var i = 0; i < 420; i++) {
       final rad = 60 + r.nextDouble() * 200;
       c.drawCircle(
@@ -273,7 +287,11 @@ class WorldPainter extends CustomPainter {
           Offset(x, y),
           Offset(x + cos(a) * l, y + sin(a) * l),
           Paint()
-            ..color = r.nextBool() ? const Color(0x2A2C4E18) : const Color(0x22C8E08A)
+            ..color = theme == 0
+                ? (r.nextBool() ? const Color(0x2A2C4E18) : const Color(0x22C8E08A))
+                : (theme == 1
+                    ? (r.nextBool() ? const Color(0x22906830) : const Color(0x22FFF0C8))
+                    : (r.nextBool() ? const Color(0x18607080) : const Color(0x30FFFFFF)))
             ..strokeWidth = 3.2);
     }
     final dirt = Paint()
@@ -282,10 +300,7 @@ class WorldPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 26
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-    for (final h in [
-      Offset(homeX, homeY),
-      Offset(worldW - homeX, worldH - homeY),
-    ]) {
+    for (final h in [for (final b in g.bases) Offset(b.x, b.y)]) {
       c.drawCircle(
           h,
           190,
@@ -303,6 +318,33 @@ class WorldPainter extends CustomPainter {
           path.lineTo(p.dx, p.dy);
         }
         c.drawPath(path, dirt);
+      }
+    }
+    // kayalıklar (dağlık harita): gölgeli kaya sırtları
+    final n = gridN;
+    final rockDark = Paint()..color = const Color(0xFF5E5A55);
+    final rockMid = Paint()..color = const Color(0xFF8A847C);
+    final rockLite = Paint()..color = const Color(0xFFB5AEA4);
+    final snow = Paint()..color = const Color(0xFFF4F6F8);
+    for (var pass = 0; pass < 3; pass++) {
+      for (var y = 0; y < n; y++) {
+        for (var x = 0; x < n; x++) {
+          if (g.water[y * n + x] != 2) continue;
+          final cx = x * wallSeg + wallSeg / 2, cy = y * wallSeg + wallSeg / 2;
+          final rr = Random(x * 977 + y * 131);
+          final s = 20 + rr.nextDouble() * 12;
+          if (pass == 0) {
+            c.drawCircle(Offset(cx + 6, cy + 8), s, Paint()
+              ..color = const Color(0x55000000)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+          } else if (pass == 1) {
+            c.drawCircle(Offset(cx, cy + 3), s, rockDark);
+            c.drawCircle(Offset(cx - 2, cy - 1), s * 0.85, rockMid);
+          } else {
+            c.drawCircle(Offset(cx - 5, cy - 6), s * 0.45, rockLite);
+            if (rr.nextDouble() < 0.35) c.drawCircle(Offset(cx - 6, cy - 9), s * 0.22, snow);
+          }
+        }
       }
     }
     final edge = Paint()
@@ -755,7 +797,7 @@ class WorldPainter extends CustomPainter {
       final k = (d.life / min(3.0, d.total)).clamp(0.0, 1.0);
       final a = (k * 255).round();
       if (d.kind == 0) {
-        final col = d.team == 0 ? playerCol : (d.team == 1 ? enemyCol : const Color(0xFF8D6E63));
+        final col = d.team == Team.nature.index ? const Color(0xFF8D6E63) : teamColor(Team.values[d.team]);
         c.drawOval(Rect.fromCenter(center: Offset(d.x + 2, d.y + 6), width: 16 * d.size, height: 6 * d.size),
             _p(Color.fromARGB((a * 0.45).round(), 110, 20, 20)));
         c.save();
@@ -790,10 +832,12 @@ class WorldPainter extends CustomPainter {
   }
 
   void _ground(Canvas c, Rect view) {
-    if (_groundImg == null || _groundW != worldW) {
+    final key = Object.hash(identityHashCode(g), worldW);
+    if (_groundImg == null || _groundKey != key) {
       _groundImg?.dispose();
-      _groundImg = _bakeGround();
+      _groundImg = _bakeGround(g);
       _groundW = worldW;
+      _groundKey = key;
       _decos = _makeDecos();
     }
     final gi = _groundImg!;
@@ -809,14 +853,17 @@ class WorldPainter extends CustomPainter {
         case 1:
           break;
         case 2:
+          if (mapTheme(g.mapType) == 2) break;
           final sw = sin(t * 1.5 + d.x * 0.05) * 1.2;
-          final p = _stroke(const Color(0x88476B2E), 1.4);
-          final p2 = _stroke(const Color(0x669CC46A), 1.0);
+          final desert = mapTheme(g.mapType) == 1;
+          final p = _stroke(desert ? const Color(0x88907040) : const Color(0x88476B2E), 1.4);
+          final p2 = _stroke(desert ? const Color(0x66C8A868) : const Color(0x669CC46A), 1.0);
           c.drawLine(Offset(d.x, d.y), Offset(d.x - 2 + sw, d.y - d.s), p);
           c.drawLine(Offset(d.x, d.y), Offset(d.x + 2 + sw, d.y - d.s * 0.8), p2);
           c.drawLine(Offset(d.x, d.y), Offset(d.x + sw, d.y - d.s * 1.1), p);
           break;
         case 3:
+          if (mapTheme(g.mapType) != 0) break;
           c.drawCircle(Offset(d.x, d.y), 1.8,
               _p(d.y.toInt() % 3 == 0
                   ? const Color(0xFFF5E663)
@@ -1064,6 +1111,36 @@ class WorldPainter extends CustomPainter {
     final k = 0.6 + 0.4 * (r.amount / r.maxAmount).clamp(0.0, 1.0);
     final sway = sin(t * 1.3 + r.id) * 1.6;
     final x = r.x, y = r.y;
+    final theme = mapTheme(g.mapType);
+    if (theme == 1) {
+      // çöl: hurma ağacı
+      _shadow(c, x + 6, y + 6, 34 * k, 10 * k);
+      final top = Offset(x + 4 * k + sway, y - 34 * k);
+      final trunk = Path()
+        ..moveTo(x - 3, y + 4)
+        ..quadraticBezierTo(x - 1, y - 16 * k, top.dx - 1, top.dy)
+        ..lineTo(top.dx + 2, top.dy)
+        ..quadraticBezierTo(x + 3, y - 16 * k, x + 3, y + 4)
+        ..close();
+      c.drawPath(trunk, _p(const Color(0xFF8B6A3E)));
+      for (var i = 0; i < 5; i++) {
+        c.drawLine(Offset(x - 2 + i * 0.6, y - 4 - i * 6 * k), Offset(x + 3 + i * 0.6, y - 5 - i * 6 * k),
+            _stroke(const Color(0xFF6D4F2B), 1));
+      }
+      for (var i = 0; i < 7; i++) {
+        final a = -pi / 2 + (i - 3) * 0.55 + sway * 0.02;
+        final len = (20 + (i % 2) * 5) * k;
+        final tip = top + Offset(cos(a) * len, sin(a) * len * 0.55 + len * 0.35);
+        final ctrl = top + Offset(cos(a) * len * 0.5, sin(a) * len * 0.5 - 6 * k);
+        final leaf = Path()
+          ..moveTo(top.dx, top.dy)
+          ..quadraticBezierTo(ctrl.dx, ctrl.dy - 3, tip.dx, tip.dy)
+          ..quadraticBezierTo(ctrl.dx, ctrl.dy + 3, top.dx, top.dy + 2);
+        c.drawPath(leaf, _p(i.isEven ? const Color(0xFF3D7A2E) : const Color(0xFF4F9238)));
+      }
+      c.drawCircle(top + const Offset(0, 3), 3, _p(const Color(0xFF6D3F1E)));
+      return;
+    }
     _shadow(c, x + 4, y + 6, 30 * k, 11 * k);
     c.drawRect(Rect.fromLTWH(x - 2.5, y - 8 * k, 5, 14 * k),
         _p(const Color(0xFF5D4027)));
@@ -1082,6 +1159,18 @@ class WorldPainter extends CustomPainter {
                 ? _lt(const Color(0xFF1F4A26))
                 : (i == 1 ? _lt(const Color(0xFF285C30)) : _lt(const Color(0xFF32703A)))));
       }
+      if (theme == 2) {
+        for (var i = 0; i < 3; i++) {
+          final w = (22 - i * 5) * k;
+          final top = y - (16 + i * 9) * k;
+          final cap = Path()
+            ..moveTo(x - w * 0.45 + sway * (i + 1) * 0.4, top + 2 * k)
+            ..lineTo(x + sway * (i + 1) * 0.5, top - 8 * k)
+            ..lineTo(x + w * 0.45 + sway * (i + 1) * 0.4, top + 2 * k)
+            ..quadraticBezierTo(x, top + 5 * k, x - w * 0.45 + sway * (i + 1) * 0.4, top + 2 * k);
+          c.drawPath(cap, _p(const Color(0xF2F6FAFF)));
+        }
+      }
     } else {
       final cx = x + sway;
       final ol = _p(_lt(const Color(0xFF173A17)));
@@ -1099,7 +1188,13 @@ class WorldPainter extends CustomPainter {
           Offset(cx - 6 * k, y - 26 * k), 4 * k, _p(_lt(const Color(0x5592C76F))));
       c.drawCircle(
           Offset(cx + 6 * k, y - 20 * k), 3 * k, _p(_lt(const Color(0x3392C76F))));
-      if (r.id % 4 == 1) {
+      if (theme == 2) {
+        c.drawOval(Rect.fromCenter(center: Offset(cx - 2 * k, y - 30 * k), width: 22 * k, height: 9 * k),
+            _p(const Color(0xF2F6FAFF)));
+        c.drawOval(Rect.fromCenter(center: Offset(cx + 8 * k, y - 22 * k), width: 10 * k, height: 5 * k),
+            _p(const Color(0xE6F6FAFF)));
+      }
+      if (r.id % 4 == 1 && theme == 0) {
         for (final o in const [Offset(-6, -16), Offset(5, -12), Offset(1, -22)]) {
           c.drawCircle(Offset(cx + o.dx * k, y + o.dy * k), 1.8,
               _p(const Color(0xFFD84C3A)));
@@ -2845,7 +2940,7 @@ class MiniPainter extends CustomPainter {
             Paint()
               ..color = e.team == Team.player
                   ? const Color(0xFF64B5F6)
-                  : const Color(0xFFFF5252));
+                  : Color.lerp(teamColor(e.team), Colors.white, 0.15)!);
       } else if (e is Unit) {
         canvas.drawCircle(
             o,
@@ -2855,7 +2950,7 @@ class MiniPainter extends CustomPainter {
                   ? const Color(0xFF90CAF9)
                   : (e.team == Team.nature
                       ? const Color(0xFFC9A26B)
-                      : const Color(0xFFFF8A80)));
+                      : Color.lerp(teamColor(e.team), Colors.white, 0.35)!));
       }
     }
     final cs = fogCell * k;

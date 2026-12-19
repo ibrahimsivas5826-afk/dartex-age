@@ -644,7 +644,7 @@ class _GamePageState extends State<GamePage>
       return;
     }
 
-    if (hit != null && hit.team == Team.enemy) {
+    if (hit != null && isBot(hit.team)) {
       for (final u in units) {
         game.orderAttack(u, hit);
       }
@@ -726,7 +726,15 @@ class _GamePageState extends State<GamePage>
   }
 
   Widget _statsTable() {
-    final p = game.fac[Team.player]!, e = game.fac[Team.enemy]!;
+    final p = game.fac[Team.player]!;
+    // botların toplamı (birden fazla bot varsa)
+    final bf = [for (final t in game.bots) game.fac[t]!];
+    final e = Faction(0, 0, 0)
+      ..gathered = bf.fold(0.0, (a, f) => a + f.gathered)
+      ..trained = bf.fold(0, (a, f) => a + f.trained)
+      ..kills = bf.fold(0, (a, f) => a + f.kills)
+      ..razed = bf.fold(0, (a, f) => a + f.razed)
+      ..age = bf.fold(1, (a, f) => max(a, f.age));
     final secs = game.time.floor();
     TableRow row(String a, String b, String c, {bool head = false}) {
       final st = TextStyle(
@@ -748,7 +756,7 @@ class _GamePageState extends State<GamePage>
       child: Table(
         defaultColumnWidth: const IntrinsicColumnWidth(),
         children: [
-          row('', 'Sen', 'Rakip', head: true),
+          row('', 'Sen', game.botCount > 1 ? 'Rakipler' : 'Rakip', head: true),
           row('Toplanan kaynak', '${p.gathered.floor()}', '${e.gathered.floor()}'),
           row('Üretilen birim', '${p.trained}', '${e.trained}'),
           row('Öldürülen düşman', '${p.kills}', '${e.kills}'),
@@ -775,9 +783,11 @@ class _GamePageState extends State<GamePage>
       }
       game = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, old.diff,
           civ: old.civOf(Team.player),
-          rivalCiv: old.civOf(Team.enemy),
+          botCivs: [for (final t in old.bots) old.civOf(t)],
           mapType: old.mapType,
-          size: sz);
+          size: sz,
+          bots: old.botCount,
+          allied: old.botsAllied);
       game.gameSpeed = old.gameSpeed;
       sel.clear();
       placing = null;

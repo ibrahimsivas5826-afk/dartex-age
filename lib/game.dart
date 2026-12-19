@@ -1,7 +1,41 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-enum Team { player, enemy, nature }
+enum Team { player, enemy, nature, enemy2, enemy3 }
+
+/// Bot takımları (en fazla 3 bot)
+const List<Team> botTeams = [Team.enemy, Team.enemy2, Team.enemy3];
+bool isBot(Team t) => t == Team.enemy || t == Team.enemy2 || t == Team.enemy3;
+
+String teamName(Team t) {
+  switch (t) {
+    case Team.player:
+      return 'Senin kabilen';
+    case Team.enemy:
+      return 'Kırmızı kabile';
+    case Team.enemy2:
+      return 'Mor kabile';
+    case Team.enemy3:
+      return 'Sarı kabile';
+    case Team.nature:
+      return 'Doğa';
+  }
+}
+
+/// Bir botun beyni: her bot kendi kararlarını ve saldırı durumunu tutar.
+class BotState {
+  double timer = 0;
+  int wave = 6;
+  int pal = 0, stone = 0;
+  final Set<int> army = {};
+  bool attacking = false, launched = false;
+  double launchAt = 0;
+  int launchN = 0;
+  double stageX = 0, stageY = 0;
+  int targetId = -1;
+  double tradeT = 0, calm = 0;
+  int attacks = 0, retreats = 0;
+}
 
 enum ResType { food, wood, stone, gold }
 
@@ -155,14 +189,21 @@ const Map<Civ, CivInfo> civInfo = {
       'Askerler +1 saldırı ve +%10 can'),
 };
 
-enum MapType { lakes, river, forest, plains }
+enum MapType { lakes, river, forest, plains, sea, desert, winter, highlands }
 
 const Map<MapType, List<String>> mapTypeInfo = {
   MapType.lakes: ['Göller', '🏞️', 'İki yanda simetrik göller, balık bol'],
   MapType.river: ['Nehir', '🌊', 'Haritayı ortadan bölen nehir, 3 sığ geçit'],
   MapType.forest: ['Orman', '🌲', 'Sık orman, dar açıklıklar, bol odun'],
   MapType.plains: ['Açık Ova', '🌾', 'Az ağaç, bol av ve meyve, hızlı savaş'],
+  MapType.sea: ['İç Deniz', '⛵', 'Ortada büyük deniz: liman kur, gemilerle savaş'],
+  MapType.desert: ['Çöl', '🏜️', 'Kum ve vahalar, az odun, bol altın ve taş'],
+  MapType.winter: ['Kış', '❄️', 'Karlı topraklar, çam ormanları, donmuş göller yok'],
+  MapType.highlands: ['Dağlık', '⛰️', 'Geçilmez kayalıklar ve dar geçitler'],
 };
+
+/// Zemin teması: 0 yeşil, 1 çöl, 2 kar
+int mapTheme(MapType m) => m == MapType.desert ? 1 : (m == MapType.winter ? 2 : 0);
 
 enum MapSize { small, medium, large }
 
@@ -320,6 +361,8 @@ class Entity {
   double x, y, hp, maxHp, radius;
   double hitT = 0;
   double healT = 0;
+  /// Son vuran takım (öldürme istatistiği için)
+  Team? lastHit;
   Entity(this.id, this.team, this.x, this.y, this.hp, this.radius)
       : maxHp = hp;
   bool get dead => hp <= 0;
@@ -501,10 +544,48 @@ class Game {
   Team? winner;
   String message = '';
   double messageTimer = 0;
-  double _botTimer = 0;
-  int _botWave = 6;
-  int _botPal = 0;
-  int _botStone = 0;
+  /// Bot sayısı ve bot ittifakı (birlikte sana karşı / herkes herkese)
+  int botCount = 1;
+  bool botsAllied = true;
+  final Map<Team, BotState> _bots = {};
+  BotState _bs = BotState();
+  Team _me = Team.enemy;
+  Team _foe = Team.player;
+  /// Köylerin başlangıç yerleri (0: oyuncu, sonra botlar)
+  final List<Offset2> bases = [];
+  List<Team> get bots => botTeams.take(botCount).toList();
+  bool allied(Team a, Team b) => a == b || (botsAllied && isBot(a) && isBot(b));
+  bool hostile(Team a, Team b) =>
+      a != Team.nature && b != Team.nature && !allied(a, b);
+  int get botAttacks => _bots.values.fold(0, (a, b) => a + b.attacks);
+  int get botRetreats => _bots.values.fold(0, (a, b) => a + b.retreats);
+  double get _botTimer => _bs.timer;
+  set _botTimer(double v) => _bs.timer = v;
+  int get _botWave => _bs.wave;
+  set _botWave(int v) => _bs.wave = v;
+  int get _botPal => _bs.pal;
+  set _botPal(int v) => _bs.pal = v;
+  int get _botStone => _bs.stone;
+  set _botStone(int v) => _bs.stone = v;
+  Set<int> get _botArmy => _bs.army;
+  bool get _botAttacking => _bs.attacking;
+  set _botAttacking(bool v) => _bs.attacking = v;
+  bool get _botLaunched => _bs.launched;
+  set _botLaunched(bool v) => _bs.launched = v;
+  double get _botLaunchAt => _bs.launchAt;
+  set _botLaunchAt(double v) => _bs.launchAt = v;
+  int get _botLaunchN => _bs.launchN;
+  set _botLaunchN(int v) => _bs.launchN = v;
+  double get _botStageX => _bs.stageX;
+  set _botStageX(double v) => _bs.stageX = v;
+  double get _botStageY => _bs.stageY;
+  set _botStageY(double v) => _bs.stageY = v;
+  int get _botTargetId => _bs.targetId;
+  set _botTargetId(int v) => _bs.targetId = v;
+  double get _botTradeT => _bs.tradeT;
+  set _botTradeT(double v) => _bs.tradeT = v;
+  double get _botCalm => _bs.calm;
+  set _botCalm(double v) => _bs.calm = v;
   final Difficulty diff;
   final MapType mapType;
   /// Oyun hızı çarpanı (oyun kurarken seçilir).
@@ -519,6 +600,23 @@ class Game {
     final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
     if (cx < 0 || cy < 0 || cx >= gridN || cy >= gridN) return false;
     return water[cy * gridN + cx] == 1;
+  }
+
+  /// Su ya da kayalık (kara birimleri geçemez)
+  bool isSolid(double x, double y) {
+    final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
+    if (cx < 0 || cy < 0 || cx >= gridN || cy >= gridN) return false;
+    return water[cy * gridN + cx] != 0;
+  }
+
+  bool nearSolid(double x, double y, double pad) {
+    for (final o in [
+      [0.0, 0.0], [pad, 0.0], [-pad, 0.0], [0.0, pad], [0.0, -pad],
+      [pad, pad], [-pad, -pad], [pad, -pad], [-pad, pad],
+    ]) {
+      if (isSolid(x + o[0], y + o[1])) return true;
+    }
+    return false;
   }
 
   bool nearWater(double x, double y, double pad) {
@@ -538,14 +636,25 @@ class Game {
       {Civ civ = Civ.steppe,
       Civ rivalCiv = Civ.forest,
       this.mapType = MapType.lakes,
-      MapSize size = MapSize.medium})
+      MapSize size = MapSize.medium,
+      int bots = 1,
+      bool allied = true,
+      List<Civ>? botCivs})
       : rng = Random(seed),
         cfg = botCfgs[diff]! {
     worldW = mapSizeInfo[size]![1] as double;
     worldH = worldW;
+    botCount = bots.clamp(1, 3);
+    botsAllied = allied;
     _civs = [civ, rivalCiv];
+    if (botCivs != null) _civs = [civ, ...botCivs];
+    while (_civs.length < botCount + 1) {
+      _civs.add(Civ.values[rng.nextInt(Civ.values.length)]);
+    }
+    for (final t in this.bots) {
+      _bots[t] = BotState()..wave = cfg.wave;
+    }
     _setup();
-    _botWave = cfg.wave;
     _updateFog();
   }
 
@@ -728,11 +837,21 @@ class Game {
       'gs': gameSpeed,
       'time': time,
       'next': _nextId,
-      'wave': _botWave,
       'pf': fac[Team.player]!.toJson(),
-      'ef': fac[Team.enemy]!.toJson(),
       'ex': ex.toString(),
-      'wa': String.fromCharCodes(water.map((v) => v == 1 ? 49 : 48)),
+      'wa': String.fromCharCodes(water.map((v) => 48 + v)),
+      'bc': botCount,
+      'ba': botsAllied,
+      'bots': [
+        for (final t in bots)
+          {
+            't': t.index,
+            'f': fac[t]!.toJson(),
+            'w': _bots[t]?.wave ?? cfg.wave,
+            'p': _bots[t]?.pal ?? 0,
+            's': _bots[t]?.stone ?? 0,
+          }
+      ],
       'wt': {for (final e in wonderT.entries) '${e.key.index}': e.value},
       'e': list,
     };
@@ -750,16 +869,33 @@ class Game {
     if (gs is num) g.gameSpeed = gs.toDouble();
     g.time = _n(j['time']);
     g._nextId = j['next'] as int;
-    g._botWave = j['wave'] as int;
     g.fac[Team.player] = Faction.fromJson(j['pf'] as Map<String, dynamic>);
-    g.fac[Team.enemy] = Faction.fromJson(j['ef'] as Map<String, dynamic>);
+    final bl = j['bots'];
+    if (bl is List) {
+      g.botCount = (j['bc'] as int?) ?? bl.length;
+      g.botsAllied = (j['ba'] as bool?) ?? true;
+      for (final b in bl) {
+        final m = b as Map<String, dynamic>;
+        final t = Team.values[m['t'] as int];
+        g.fac[t] = Faction.fromJson(m['f'] as Map<String, dynamic>);
+        g._bots[t] = BotState()
+          ..wave = (m['w'] as int?) ?? g.cfg.wave
+          ..pal = (m['p'] as int?) ?? 0
+          ..stone = (m['s'] as int?) ?? 0;
+      }
+    } else {
+      // eski kayıt: tek bot
+      g.fac[Team.enemy] = Faction.fromJson(j['ef'] as Map<String, dynamic>);
+      g._bots[Team.enemy] = BotState()..wave = (j['wave'] as int?) ?? g.cfg.wave;
+    }
     final wa = j['wa'];
     if (wa is String) {
       final on = sqrt(wa.length).round();
       for (var i = 0; i < wa.length; i++) {
-        if (wa.codeUnitAt(i) != 49) continue;
+        final v = wa.codeUnitAt(i) - 48;
+        if (v <= 0) continue;
         final x = i % on, y = i ~/ on;
-        if (x < gridN && y < gridN) g.water[y * gridN + x] = 1;
+        if (x < gridN && y < gridN) g.water[y * gridN + x] = v;
       }
     }
     final wt = j['wt'];
@@ -915,57 +1051,162 @@ class Game {
 
   // ------------------------------------------------------------ kurulum
 
+  /// Oyuncu sol altta; botlar sağ üst, sol üst, sağ alt köşelerde.
+  void _makeBases() {
+    bases
+      ..clear()
+      ..add(Offset2(homeX, homeY));
+    final corners = [
+      Offset2(worldW - homeX, worldH - homeY),
+      Offset2(homeX, worldH - homeY),
+      Offset2(worldW - homeX, homeY),
+    ];
+    for (var i = 0; i < botCount; i++) {
+      bases.add(corners[i]);
+    }
+  }
+
   void _setup() {
+    _makeBases();
     fac[Team.player] = Faction(200, 150, 0);
-    fac[Team.enemy] = Faction(cfg.food.toDouble(), cfg.wood.toDouble(), 0);
-    fac[Team.enemy]!.gatherMul = cfg.gatherMul;
-    fac[Team.enemy]!.trainMul = cfg.trainMul;
     fac[Team.player]!.civ = _civs[0];
-    fac[Team.enemy]!.civ = _civs[1];
-    final ex = worldW - homeX;
-    final ey = worldH - homeY;
-    addBuilding(Team.player, BuildKind.hearth, homeX, homeY, built: true);
-    addBuilding(Team.enemy, BuildKind.hearth, ex, ey, built: true);
-    for (var i = 0; i < 3; i++) {
-      addUnit(Team.player, UnitKind.villager, homeX - 45 + i * 45, homeY + 75);
-      addUnit(Team.enemy, UnitKind.villager, ex - 45 + i * 45, ey - 75);
+    final all = [Team.player, ...bots];
+    for (var i = 1; i < all.length; i++) {
+      final t = all[i];
+      fac[t] = Faction(cfg.food.toDouble(), cfg.wood.toDouble(), 0)
+        ..gatherMul = cfg.gatherMul
+        ..trainMul = cfg.trainMul
+        ..civ = _civs[i];
     }
-    addUnit(Team.player, UnitKind.scout, homeX + 80, homeY - 70);
-    addUnit(Team.enemy, UnitKind.scout, ex - 80, ey + 70);
-    for (var i = 0; i < 4; i++) {
-      final ps = addUnit(Team.player, UnitKind.sheep,
-          homeX + 150 + (i % 2) * 22, homeY - 120 + (i ~/ 2) * 22);
-      ps.scan = rng.nextDouble() * 4;
-      final es = addUnit(Team.enemy, UnitKind.sheep,
-          ex - 150 - (i % 2) * 22, ey + 120 - (i ~/ 2) * 22);
-      es.scan = rng.nextDouble() * 4;
+    for (var i = 0; i < all.length; i++) {
+      final t = all[i];
+      final bx = bases[i].x, by = bases[i].y;
+      // kaynak ve birim yönü: haritanın ortasına doğru
+      final sx = bx < worldW / 2 ? 1.0 : -1.0, sy = by > worldH / 2 ? 1.0 : -1.0;
+      addBuilding(t, BuildKind.hearth, bx, by, built: true);
+      for (var k = 0; k < 3; k++) {
+        addUnit(t, UnitKind.villager, bx - 45 + k * 45, by + sy * 75);
+      }
+      addUnit(t, UnitKind.scout, bx + sx * 80, by - sy * 70);
+      for (var k = 0; k < 4; k++) {
+        final sh = addUnit(t, UnitKind.sheep, bx + sx * (150 + (k % 2) * 22), by - sy * (120 - (k ~/ 2) * 22));
+        sh.scan = rng.nextDouble() * 4;
+      }
     }
-    if (mapType == MapType.lakes) _makeLakes();
-    if (mapType == MapType.river) _makeRiver();
-    _baseClusters(false);
-    _baseClusters(true);
+    _makeTerrain();
+    for (var i = 0; i < bases.length; i++) {
+      _baseClusters(i);
+    }
     _spawnAnimals();
     final area = worldW * worldH / (2600 * 2600);
     int sc(double v) => max(2, (v * area).round());
-    final woodN = mapType == MapType.forest
-        ? sc(46)
-        : (mapType == MapType.plains ? sc(10) : sc(22));
+    final woodN = switch (mapType) {
+      MapType.forest => sc(46),
+      MapType.plains => sc(10),
+      MapType.desert => sc(9),
+      MapType.winter => sc(30),
+      _ => sc(22),
+    };
     for (var i = 0; i < woodN; i++) {
       final p = _randomFarPoint();
-      final big = mapType == MapType.forest;
+      final big = mapType == MapType.forest || mapType == MapType.winter;
       _cluster(ResType.wood, p.x, p.y, (big ? 14 : 8) + rng.nextInt(7), big ? 150 : 100);
     }
-    for (var i = 0; i < sc(6); i++) {
+    final rich = mapType == MapType.desert || mapType == MapType.highlands;
+    for (var i = 0; i < sc(rich ? 10 : 6); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.stone, p.x, p.y, 4 + rng.nextInt(3), 60);
     }
-    for (var i = 0; i < sc(mapType == MapType.plains ? 13 : 7); i++) {
+    for (var i = 0; i < sc(mapType == MapType.plains ? 13 : (mapType == MapType.desert ? 5 : 7)); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.food, p.x, p.y, 5 + rng.nextInt(3), 70);
     }
-    for (var i = 0; i < sc(6); i++) {
+    for (var i = 0; i < sc(rich ? 10 : 6); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.gold, p.x, p.y, 3 + rng.nextInt(3), 50);
+    }
+  }
+
+  void _makeTerrain() {
+    switch (mapType) {
+      case MapType.lakes:
+        _makeLakes(2, 80);
+        break;
+      case MapType.river:
+        _makeRiver();
+        break;
+      case MapType.sea:
+        _makeSea();
+        break;
+      case MapType.desert:
+        _makeLakes(3, 45); // vahalar
+        break;
+      case MapType.highlands:
+        _makeCliffs();
+        break;
+      default:
+        break;
+    }
+  }
+
+  bool _nearBase(double x, double y, double r) {
+    for (final b in bases) {
+      if (_d(x, y, b.x, b.y) < r) return true;
+    }
+    return false;
+  }
+
+  void _blob(double cx, double cy, double r, int v) {
+    final c0 = ((cx - r) / wallSeg).floor(), c1 = ((cx + r) / wallSeg).floor();
+    final r0 = ((cy - r) / wallSeg).floor(), r1 = ((cy + r) / wallSeg).floor();
+    for (var gy = r0; gy <= r1; gy++) {
+      for (var gx = c0; gx <= c1; gx++) {
+        if (gx < 1 || gy < 1 || gx >= gridN - 1 || gy >= gridN - 1) continue;
+        if (gx * wallSeg >= worldW || gy * wallSeg >= worldH) continue;
+        final px = gx * wallSeg + wallSeg / 2, py = gy * wallSeg + wallSeg / 2;
+        if (_d(px, py, cx, cy) <= r) water[gy * gridN + gx] = v;
+      }
+    }
+  }
+
+  /// Ortada büyük, kıvrımlı kenarlı bir iç deniz
+  void _makeSea() {
+    final cx = worldW / 2, cy = worldH / 2;
+    final r = worldW * 0.2;
+    _blob(cx, cy, r, 1);
+    for (var k = 0; k < 10; k++) {
+      final a = k / 10 * 2 * pi + rng.nextDouble() * 0.4;
+      final d = r * (0.75 + rng.nextDouble() * 0.25);
+      _blob(cx + cos(a) * d, cy + sin(a) * d, r * (0.3 + rng.nextDouble() * 0.15), 1);
+    }
+    _placeFish((26 * worldW / 2600).round());
+  }
+
+  /// Dağlık: köyleri ayıran kaya sırtları, aralarında dar geçitler
+  void _makeCliffs() {
+    final ridges = (5 * worldW / 2600).round() + 2;
+    var made = 0, tries = 0;
+    while (made < ridges && tries < 400) {
+      tries++;
+      final x = 300 + rng.nextDouble() * (worldW - 600);
+      final y = 300 + rng.nextDouble() * (worldH - 600);
+      if (_nearBase(x, y, 520)) continue;
+      final a = rng.nextDouble() * pi;
+      final len = 260 + rng.nextDouble() * 320;
+      final steps = (len / 18).round();
+      var ok = true;
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps - 0.5;
+        if (_nearBase(x + cos(a) * len * t, y + sin(a) * len * t, 420)) ok = false;
+      }
+      if (!ok) continue;
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps - 0.5;
+        final wob = sin(i * 0.7 + made) * 14;
+        _blob(x + cos(a) * len * t - sin(a) * wob, y + sin(a) * len * t + cos(a) * wob,
+            34 + sin(i * 1.3) * 10, 2);
+      }
+      made++;
     }
   }
 
@@ -975,40 +1216,29 @@ class Game {
       tries++;
       final x = 150 + rng.nextDouble() * (worldW - 300);
       final y = 150 + rng.nextDouble() * (worldH - 300);
-      if (_d(x, y, homeX, homeY) < 420) continue;
-      if (_d(x, y, worldW - homeX, worldH - homeY) < 420) continue;
-      if (tries < 200 && nearWater(x, y, 70)) continue;
+      if (_nearBase(x, y, 420)) continue;
+      if (tries < 200 && nearSolid(x, y, 70)) continue;
       return Point<double>(x, y);
     }
   }
 
-  void _makeLakes() {
-    void blob(double cx, double cy, double r) {
-      final c0 = ((cx - r) / wallSeg).floor(), c1 = ((cx + r) / wallSeg).floor();
-      final r0 = ((cy - r) / wallSeg).floor(), r1 = ((cy + r) / wallSeg).floor();
-      for (var gy = r0; gy <= r1; gy++) {
-        for (var gx = c0; gx <= c1; gx++) {
-          if (gx < 1 || gy < 1 || gx >= gridN - 1 || gy >= gridN - 1) continue;
-          final px = gx * wallSeg + wallSeg / 2, py = gy * wallSeg + wallSeg / 2;
-          if (_d(px, py, cx, cy) <= r) water[gy * gridN + gx] = 1;
-        }
-      }
-    }
+  void _makeLakes(int count, double size) {
+    void blob(double cx, double cy, double r) => _blob(cx, cy, r, 1);
 
     final lakes = <List<double>>[];
     var tries = 0;
-    while (lakes.length < 2 && tries < 300) {
+    while (lakes.length < count && tries < 300) {
       tries++;
       final x = 300 + rng.nextDouble() * (worldW - 600);
       final y = 300 + rng.nextDouble() * (worldH - 600);
       final mx = worldW - x, my = worldH - y;
-      if (_d(x, y, homeX, homeY) < 650 || _d(x, y, worldW - homeX, worldH - homeY) < 650) continue;
+      if (_nearBase(x, y, 650) || _nearBase(worldW - x, worldH - y, 650)) continue;
       if (_d(x, y, mx, my) < 380) continue;
       if (lakes.any((l) => _d(l[0], l[1], x, y) < 500)) continue;
       lakes.add([x, y]);
     }
     for (final l in lakes) {
-      final r = 80 + rng.nextDouble() * 50;
+      final r = size + rng.nextDouble() * size * 0.6;
       final parts = <List<double>>[
         [0, 0, r],
         for (var k = 0; k < 3; k++)
@@ -1023,7 +1253,7 @@ class Game {
         blob(worldW - l[0] - pt[0], worldH - l[1] - pt[1], pt[2]);
       }
     }
-    _placeFish(14);
+    _placeFish(count * 7);
   }
 
   void _makeRiver() {
@@ -1033,9 +1263,17 @@ class Game {
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
       if (fords.any((f) => (t - f).abs() < 0.025)) continue;
-      final bx = t * worldW, by = t * worldH;
-      final off = sin(t * pi * 3) * worldW * 0.05;
-      final cx = bx + off * 0.7071, cy = by - off * 0.7071;
+      double cx, cy;
+      if (botCount > 1) {
+        // birden fazla bot: haritayı yatay bölen nehir
+        cx = t * worldW;
+        cy = worldH / 2 + sin(t * pi * 3) * worldH * 0.06;
+      } else {
+        final bx = t * worldW, by = t * worldH;
+        final off = sin(t * pi * 3) * worldW * 0.05;
+        cx = bx + off * 0.7071;
+        cy = by - off * 0.7071;
+      }
       final r = 46 + sin(t * 17) * 8;
       final c0 = ((cx - r) / wallSeg).floor(), c1 = ((cx + r) / wallSeg).floor();
       final r0 = ((cy - r) / wallSeg).floor(), r1 = ((cy + r) / wallSeg).floor();
@@ -1057,7 +1295,7 @@ class Game {
     for (var gy = 1; gy < gridN - 1; gy++) {
       for (var gx = 1; gx < gridN - 1; gx++) {
         final i = gy * gridN + gx;
-        if (water[i] == 0) continue;
+        if (water[i] != 1) continue;
         if (water[i - 1] == 0 || water[i + 1] == 0 || water[i - gridN] == 0 || water[i + gridN] == 0) {
           shore.add(i);
         }
@@ -1076,9 +1314,11 @@ class Game {
     }
   }
 
-  void _baseClusters(bool mirror) {
-    double fx(double v) => mirror ? worldW - v : v;
-    double fy(double v) => mirror ? worldH - v : v;
+  void _baseClusters(int i) {
+    final b = bases[i];
+    final sx = b.x < worldW / 2 ? 1.0 : -1.0, sy = b.y > worldH / 2 ? 1.0 : -1.0;
+    double fx(double v) => b.x + (v - homeX) * sx;
+    double fy(double v) => b.y + (v - homeY) * sy;
     _cluster(ResType.food, fx(homeX + 190), fy(homeY - 120), 7, 60);
     _cluster(ResType.food, fx(homeX - 200), fy(homeY + 200), 5, 50);
     _cluster(ResType.wood, fx(homeX - 170), fy(homeY - 200), 12, 90);
@@ -1102,7 +1342,7 @@ class Game {
   }
 
   bool _resBlocked(double x, double y) {
-    if (nearWater(x, y, 22)) return true;
+    if (nearSolid(x, y, 22)) return true;
     for (final e in ents.values) {
       if (e is Building || e is ResNode) {
         final pad = e is Building ? 36.0 : 16.0;
@@ -1124,8 +1364,10 @@ class Game {
       }
     }
 
-    herd(UnitKind.deer, homeX + 380, homeY - 260, 3);
-    herd(UnitKind.deer, worldW - homeX - 380, worldH - homeY + 260, 3);
+    for (final b in bases) {
+      final sx = b.x < worldW / 2 ? 1.0 : -1.0, sy = b.y > worldH / 2 ? 1.0 : -1.0;
+      herd(UnitKind.deer, b.x + sx * 380, b.y - sy * 260, 3);
+    }
     final herds = (8 * worldW * worldH / (2600 * 2600) * (mapType == MapType.plains ? 1.6 : 1)).round();
     for (var i = 0; i < herds; i++) {
       final p = _randomFarPoint();
@@ -1136,8 +1378,7 @@ class Game {
     while (wolves < 6 && tries < 200) {
       tries++;
       final p = _randomFarPoint();
-      if (_d(p.x, p.y, homeX, homeY) < 750) continue;
-      if (_d(p.x, p.y, worldW - homeX, worldH - homeY) < 750) continue;
+      if (_nearBase(p.x, p.y, 750)) continue;
       herd(UnitKind.wolf, p.x, p.y, 2);
       wolves++;
     }
@@ -1287,7 +1528,7 @@ class Game {
     Entity? best;
     var bd = range;
     for (final e in ents.values) {
-      if (e.dead || e.team == u.team) continue;
+      if (e.dead || allied(e.team, u.team)) continue;
       if (e is! Unit && e is! Building) continue;
       if (e.team == Team.nature && !(e is Unit && e.kind == UnitKind.wolf)) {
         continue;
@@ -1585,7 +1826,7 @@ class Game {
     if (x < r + 20 || y < r + 20 || x > worldW - r - 20 || y > worldH - r - 20) {
       return 'Harita dışı';
     }
-    if (nearWater(x, y, r * 0.8)) return 'Suya bina kurulamaz';
+    if (nearSolid(x, y, r * 0.8)) return 'Suya veya kayalığa bina kurulamaz';
     for (final e in ents.values) {
       if (e.dead) continue;
       if (e is Building || e is ResNode) {
@@ -1628,7 +1869,7 @@ class Game {
   /// Ağaç ve çalılar duvarı engellemez (duvar onları keser).
   bool wallSpotOk(double x, double y) {
     if (x < 20 || y < 20 || x > worldW - 20 || y > worldH - 20) return false;
-    if (isWater(x, y)) return false;
+    if (isSolid(x, y)) return false;
     for (final e in ents.values) {
       if (e.dead) continue;
       if (e is Building) {
@@ -1809,7 +2050,12 @@ class Game {
     if (_gateHint > 0) _gateHint -= dt;
     _separate(dt);
     _wallCollide(dt);
-    _botUpdate(dt);
+    for (final t in bots) {
+      if (findBuilding(t, BuildKind.hearth) == null) continue;
+      _me = t;
+      _bs = _bots.putIfAbsent(t, () => BotState()..wave = cfg.wave);
+      _botUpdate(dt);
+    }
     for (final p in projs) {
       p.life -= dt;
     }
@@ -1822,7 +2068,7 @@ class Game {
     }
     decals.removeWhere((d) => d.life <= 0);
     // anıt geri sayımı
-    for (final t in [Team.player, Team.enemy]) {
+    for (final t in [Team.player, ...bots]) {
       final w = findBuilding(t, BuildKind.wonder);
       if (w != null && w.built) {
         final before = wonderT[t] ?? 0;
@@ -1874,9 +2120,8 @@ class Game {
             decals.length < 120) {
           decals.add(Decal(e.x, e.y, 0, e.team.index, e.kind == UnitKind.ram || e.kind == UnitKind.trebuchet ? 2 : 1, 10));
         }
-        final other = e.team == Team.player
-            ? fac[Team.enemy]
-            : (e.team == Team.enemy ? fac[Team.player] : null);
+        final hitBy = e.lastHit;
+        final other = hitBy != null && hitBy != e.team ? fac[hitBy] : null;
         if (other != null) {
           if (e is Unit) {
             other.kills++;
@@ -1904,10 +2149,10 @@ class Game {
     for (final id in deadIds) {
       ents.remove(id);
     }
-    if (findBuilding(Team.enemy, BuildKind.hearth) == null) {
-      winner = Team.player;
-    } else if (findBuilding(Team.player, BuildKind.hearth) == null) {
+    if (findBuilding(Team.player, BuildKind.hearth) == null) {
       winner = Team.enemy;
+    } else if (bots.every((t) => findBuilding(t, BuildKind.hearth) == null)) {
+      winner = Team.player;
     }
   }
 
@@ -1972,10 +2217,10 @@ class Game {
   bool _blocksFor(Building w, Team t) {
     if (w.dead) return false;
     if (w.kind == BuildKind.castle) {
-      return w.team != t && (w.built || w.progress >= 0.3);
+      return !allied(w.team, t) && (w.built || w.progress >= 0.3);
     }
     if (!isWall(w.kind)) return false;
-    final own = w.team == t;
+    final own = allied(w.team, t);
     if (w.kind == BuildKind.gate) {
       return (!own || w.locked) && (w.built || w.progress >= 0.3);
     }
@@ -1984,7 +2229,7 @@ class Game {
   }
 
   void _rebuildGrids() {
-    for (final t in [Team.player, Team.enemy, Team.nature]) {
+    for (final t in Team.values) {
       final g = Uint8List(gridN * gridN);
       for (final e in ents.values) {
         if (e is! Building || !_blocksFor(e, t)) continue;
@@ -2004,7 +2249,7 @@ class Game {
         }
       }
       for (var i = 0; i < g.length; i++) {
-        if (water[i] == 1) g[i] = 1;
+        if (water[i] != 0) g[i] = 1;
       }
       // harita dışındaki hücreler kapalı (yoksa yol haritanın dışından dolanır)
       final lastX = ((worldW - 8) / wallSeg).floor();
@@ -2312,7 +2557,7 @@ class Game {
     final d = _d(x0, y0, x1, y1);
     final n = max(1, (d / 12).ceil());
     for (var k = 1; k < n; k++) {
-      if (isWater(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return true;
+      if (isSolid(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return true;
     }
     return false;
   }
@@ -2374,7 +2619,7 @@ class Game {
         for (final e in ents.values) {
           if (e is Unit &&
               !e.dead &&
-              e.team != b.team &&
+              !allied(e.team, b.team) &&
               (e.team != Team.nature || e.kind == UnitKind.wolf) &&
               e.kind != UnitKind.sheep &&
               _d(b.x, b.y, e.x, e.y) <= (castle ? 320 : 270)) {
@@ -2388,6 +2633,7 @@ class Game {
           for (var i = 0; i < n; i++) {
             final tg = targets[i % targets.length];
             tg.hp -= castle ? 6 : 4;
+            tg.lastHit = b.team;
             tg.hitT = 0.2;
             projs.add(Proj(b.x + (i - n / 2) * 5, b.y - 30, tg.x, tg.y, 0.35));
           }
@@ -2402,7 +2648,8 @@ class Game {
         Unit? target;
         var bd = 230.0;
         for (final e in ents.values) {
-          if (e is Unit && !e.dead && e.team != b.team) {
+          if (e is Unit && !e.dead && !allied(e.team, b.team) && e.kind != UnitKind.sheep &&
+              (e.team != Team.nature || e.kind == UnitKind.wolf)) {
             final d = _d(b.x, b.y, e.x, e.y);
             if (d < bd) {
               bd = d;
@@ -2412,6 +2659,7 @@ class Game {
         }
         if (target != null) {
           target.hp -= 11;
+          target.lastHit = b.team;
           target.hitT = 0.2;
           projs.add(Proj(b.x, b.y - 30, target.x, target.y, 0.3));
           b.cooldown = 1.4;
@@ -2733,7 +2981,7 @@ class Game {
     final t = ents[u.targetId];
     if (t == null ||
         t.dead ||
-        (t.team == u.team && !(t is Unit && t.kind == UnitKind.sheep)) ||
+        (allied(t.team, u.team) && !(t is Unit && t.kind == UnitKind.sheep)) ||
         (t is! Unit && t is! Building) ||
         ((u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet) && t is! Building)) {
       _afterTarget(u);
@@ -2807,6 +3055,7 @@ class Game {
         }
       }
       t.hp -= dmg;
+      t.lastHit = u.team;
       t.hitT = 0.2;
       if (u.kind == UnitKind.trebuchet) {
         projs.add(Proj(u.x, u.y - 20, t.x, t.y - 6, 1.1));
@@ -3037,16 +3286,6 @@ class Game {
   // ------------------------------------------------------------ bot zekası
 
   /// Botun saldırı grubu (asker kimlikleri). Evde kalanlar savunma yapar.
-  final Set<int> _botArmy = {};
-  bool _botAttacking = false;
-  bool _botLaunched = false;
-  double _botLaunchAt = 0;
-  int _botLaunchN = 0;
-  double _botStageX = 0, _botStageY = 0;
-  int _botTargetId = -1;
-  double _botTradeT = 0;
-  double _botCalm = 0;
-  int botAttacks = 0, botRetreats = 0;
 
   /// 0 = kolay, 1 = orta, 2 = zor
   int get _smart => diff.index;
@@ -3061,7 +3300,8 @@ class Game {
     _botTimer += dt;
     if (_botTimer < cfg.think) return;
     _botTimer = 0;
-    final f = fac[Team.enemy]!;
+    _foe = _pickFoe();
+    final f = fac[_me]!;
     Building? hearth;
     final tents = <Building>[]; // asker üreten binalar (kışla, okçu alanı, ahır)
     final pending = <BuildKind, int>{};
@@ -3070,7 +3310,7 @@ class Game {
     final vills = <Unit>[];
     final mil = <Unit>[];
     for (final e in ents.values) {
-      if (e.dead || e.team != Team.enemy) continue;
+      if (e.dead || e.team != _me) continue;
       if (e is Building) {
         final m = e.built ? built : pending;
         m[e.kind] = (m[e.kind] ?? 0) + 1;
@@ -3100,7 +3340,7 @@ class Game {
     final threats = <Unit>[];
     var threatPow = 0.0;
     for (final e in ents.values) {
-      if (e is! Unit || e.dead || e.team != Team.player || !isSoldier(e.kind)) continue;
+      if (e is! Unit || e.dead || !hostile(e.team, _me) || !isSoldier(e.kind)) continue;
       var near = _dist(e, hearth) < 420;
       if (!near && _smart >= 1) {
         for (final v in vills) {
@@ -3122,7 +3362,7 @@ class Game {
         if (m.kind == UnitKind.priest) continue;
         if (m.state == UState.attack) {
           final t = ents[m.targetId];
-          if (t is Unit && t.team == Team.player) continue;
+          if (t is Unit && t.team == _foe) continue;
         }
         Unit? best;
         var bd = 1e9;
@@ -3142,14 +3382,14 @@ class Game {
         homePow += _power(m);
       }
       if (_smart >= 1 && _botAttacking && threatPow > homePow * 1.5 + 400) {
-        _botRecall('Karşı kabile ordusunu köyünü korumaya çağırdı!');
+        _botRecall('Ordusunu köyünü korumaya çağırdı!');
       }
     }
     final alarmAt = _smart == 0 ? 3 : 2;
     if (!hearth.alarm && threats.length >= alarmAt && threatPow > _homePow(home) * 0.8) {
-      alarmOn(Team.enemy);
+      alarmOn(_me);
     } else if (hearth.alarm && threats.isEmpty) {
-      alarmOff(Team.enemy);
+      alarmOff(_me);
     }
 
     // ---------------- ekonomi
@@ -3165,7 +3405,7 @@ class Game {
         !hearth.queue.any((j) => j.ageUp) &&
         vills.length >= cfg.vills ~/ 2;
     if (saving) {
-      final e = ageUp(Team.enemy, hearth);
+      final e = ageUp(_me, hearth);
       if (e == null) return;
     }
     final needFood = saving ? ageFood[f.age + 1] + 50 : 0;
@@ -3174,13 +3414,13 @@ class Game {
     if (vills.length < wantVills &&
         hearth.queue.length < 2 &&
         f.food >= needFood + 50) {
-      train(Team.enemy, hearth, UnitKind.villager);
+      train(_me, hearth, UnitKind.villager);
     }
 
     if (f.age >= 2 && f.wood >= 60) {
       final farms = has(BuildKind.farm);
       final natural =
-          _nearestResourceAt(Team.enemy, ResType.food, hearth.x, hearth.y, 420);
+          _nearestResourceAt(_me, ResType.food, hearth.x, hearth.y, 420);
       final want = natural == null ? vills.length ~/ 3 : vills.length ~/ 6;
       if ((pending[BuildKind.farm] ?? 0) == 0 && farms < want) {
         _botBuild(BuildKind.farm, hearth, vills);
@@ -3257,7 +3497,7 @@ class Game {
     // gözcü kuleleri: rakip yönüne
     final wantTowers = _smart == 0 ? 0 : (_smart == 1 ? 1 : 2);
     if (f.age >= 3 && has(BuildKind.tower) < wantTowers && f.stone >= 120 && !saving) {
-      final ph = hearthOf(Team.player);
+      final ph = hearthOf(_foe);
       final ang = ph == null ? 0.0 : atan2(ph.y - hearth.y, ph.x - hearth.x);
       final off = has(BuildKind.tower) == 0 ? -0.5 : 0.5;
       _botBuildAt(BuildKind.tower, hearth.x + cos(ang + off) * 210,
@@ -3267,13 +3507,13 @@ class Game {
     if (f.age >= 3 && f.stone >= 450 && has(BuildKind.castle) == 0) {
       _botBuild(BuildKind.castle, hearth, vills);
     }
-    final castle = findBuilding(Team.enemy, BuildKind.castle);
+    final castle = findBuilding(_me, BuildKind.castle);
     if (castle != null && castle.built && castle.queue.isEmpty && !saving) {
       var trebs = 0;
       for (final m in mil) {
         if (m.kind == UnitKind.trebuchet) trebs++;
       }
-      train(Team.enemy, castle,
+      train(_me, castle,
           f.age >= 4 && trebs < 2 && rng.nextBool() ? UnitKind.trebuchet : UnitKind.guard);
     }
 
@@ -3292,11 +3532,11 @@ class Game {
     }
 
     if (f.age == 1 && vills.length >= cfg.vills - 2 && time > cfg.age2) {
-      ageUp(Team.enemy, hearth);
+      ageUp(_me, hearth);
     } else if (f.age == 2 && time > cfg.age3) {
-      ageUp(Team.enemy, hearth);
+      ageUp(_me, hearth);
     } else if (f.age == 3 && time > cfg.age3 * 1.7) {
-      ageUp(Team.enemy, hearth);
+      ageUp(_me, hearth);
     }
     if (f.age >= 4 &&
         f.wood >= 1000 &&
@@ -3305,13 +3545,13 @@ class Game {
       _botBuild(BuildKind.wonder, hearth, vills);
     }
 
-    final temple = findBuilding(Team.enemy, BuildKind.temple);
+    final temple = findBuilding(_me, BuildKind.temple);
     if (temple != null && temple.built && temple.queue.isEmpty) {
       var priests = 0;
       for (final m in mil) {
         if (m.kind == UnitKind.priest) priests++;
       }
-      if (priests < 2) train(Team.enemy, temple, UnitKind.priest);
+      if (priests < 2) train(_me, temple, UnitKind.priest);
     }
 
     if (!saving) {
@@ -3323,12 +3563,36 @@ class Game {
         if (f.wood < reserve + 40) break;
         if (tent.queue.length < 2) {
           final k = _botPickUnit(f, tent.kind);
-          if (k != null) train(Team.enemy, tent, k);
+          if (k != null) train(_me, tent, k);
         }
       }
     }
 
     _botWar(mil, hearth);
+  }
+
+  /// Botun hedef aldığı rakip: ittifakta oyuncu; herkes herkese modunda en yakın canlı rakip.
+  Team _pickFoe() {
+    final my = findBuilding(_me, BuildKind.hearth);
+    Team best = Team.player;
+    var bd = 1e18;
+    for (final t in [Team.player, ...bots]) {
+      if (!hostile(t, _me)) continue;
+      final h = findBuilding(t, BuildKind.hearth);
+      if (h == null) continue;
+      final d = my == null ? 0.0 : _d(my.x, my.y, h.x, h.y) * (t == Team.player ? 0.85 : 1.0);
+      if (d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  /// Bot mesajı: oyuncuyu ilgilendiriyorsa göster
+  void _botSay(String m) {
+    if (_foe != Team.player && !botsAllied) return;
+    say(botCount > 1 ? '${teamName(_me)}: $m' : m);
   }
 
   double _homePow(List<Unit> home) {
@@ -3350,15 +3614,15 @@ class Game {
 
   /// Oyuncunun ordusuna göre karşı birlik seçer.
   UnitKind? _botPickUnit(Faction f, BuildKind at) {
-    final hasArch = findBuilding(Team.enemy, BuildKind.archery)?.built ?? false;
-    final hasStable = findBuilding(Team.enemy, BuildKind.stable)?.built ?? false;
+    final hasArch = findBuilding(_me, BuildKind.archery)?.built ?? false;
+    final hasStable = findBuilding(_me, BuildKind.stable)?.built ?? false;
     final w = <UnitKind, double>{UnitKind.spearman: 1.0};
     if (f.age >= 2 && hasArch) w[UnitKind.archer] = 1.0;
     if (f.age >= 3 && hasStable) w[UnitKind.horseman] = 1.0;
     if (_smart >= 1) {
       var cav = 0, spear = 0, arch = 0, inf = 0, bld = 0;
       for (final e in ents.values) {
-        if (e.dead || e.team != Team.player) continue;
+        if (e.dead || e.team != _foe) continue;
         if (e is Unit) {
           switch (e.kind) {
             case UnitKind.horseman:
@@ -3416,7 +3680,7 @@ class Game {
     final fighters = mil
         .where((m) => m.kind != UnitKind.priest)
         .toList();
-    final ph = hearthOf(Team.player);
+    final ph = hearthOf(_foe);
     if (ph == null) return;
     if (!_botAttacking) {
       final idle = fighters
@@ -3469,14 +3733,14 @@ class Game {
       if (time >= _botLaunchAt || (ready && time >= _botLaunchAt - 8)) {
         _botLaunched = true;
         _botLaunchN = fightN;
-        botAttacks++;
+        _bs.attacks++;
         final t = _botPickTarget(army, cx, cy);
         _botTargetId = t?.id ?? -1;
         for (final u in army) {
           final tx = t?.x ?? ph.x, ty = t?.y ?? ph.y;
           orderAttackMove(u, tx, ty);
         }
-        say('Karşı kabile saldırıya geçti! ($fightN asker)');
+        _botSay('Karşı kabile saldırıya geçti! ($fightN asker)');
         _botWave = min(30, _botWave + cfg.waveGrow);
       }
       return;
@@ -3488,11 +3752,11 @@ class Game {
         ours += _power(u);
       }
       for (final e in ents.values) {
-        if (e is Unit && !e.dead && e.team == Team.player && isSoldier(e.kind) &&
+        if (e is Unit && !e.dead && hostile(e.team, _me) && isSoldier(e.kind) &&
             _d(e.x, e.y, cx, cy) < 320) {
           theirs += _power(e);
         }
-        if (e is Building && !e.dead && e.team == Team.player && e.built &&
+        if (e is Building && !e.dead && hostile(e.team, _me) && e.built &&
             (e.kind == BuildKind.tower || e.kind == BuildKind.castle) &&
             _d(e.x, e.y, cx, cy) < 360) {
           theirs += e.kind == BuildKind.castle ? 9000 : 3000;
@@ -3500,8 +3764,8 @@ class Game {
       }
       if ((fightN < _botLaunchN * 0.8 && ours < theirs * 0.45) ||
           (fightN < _botLaunchN * 0.45 && ours < theirs * 0.7)) {
-        botRetreats++;
-        _botRecall('Karşı kabile geri çekiliyor!');
+        _bs.retreats++;
+        _botRecall('Geri çekiliyor!');
         return;
       }
     }
@@ -3541,7 +3805,7 @@ class Game {
   }
 
   void _botRecall(String msg) {
-    final h = hearthOf(Team.enemy);
+    final h = hearthOf(_me);
     if (h == null) return;
     for (final id in _botArmy) {
       final u = ents[id];
@@ -3553,18 +3817,18 @@ class Game {
     _botAttacking = false;
     _botLaunched = false;
     _botCalm = time + 50;
-    say(msg);
+    _botSay(msg);
   }
 
   /// Saldırı hedefi: anıt > (kuşatma varsa) ana binalar > korunmasız ekonomi binaları > ocak.
   Entity? _botPickTarget(List<Unit> army, double cx, double cy) {
-    final wonder = findBuilding(Team.player, BuildKind.wonder);
+    final wonder = findBuilding(_foe, BuildKind.wonder);
     if (wonder != null) return wonder;
     final siege = army.any((u) => u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet);
     Entity? best;
     var bs = -1e9;
     for (final e in ents.values) {
-      if (e.dead || e.team != Team.player) continue;
+      if (e.dead || e.team != _foe) continue;
       double score;
       if (e is Building) {
         if (isWall(e.kind)) continue;
@@ -3617,7 +3881,7 @@ class Game {
       3 => {ResType.food: 0.4, ResType.wood: 0.28, ResType.gold: 0.2, ResType.stone: 0.12},
       _ => {ResType.food: 0.34, ResType.wood: 0.28, ResType.gold: 0.2, ResType.stone: 0.18},
     };
-    if (f.age >= 3 && f.stone < 450 && findBuilding(Team.enemy, BuildKind.castle) == null) {
+    if (f.age >= 3 && f.stone < 450 && findBuilding(_me, BuildKind.castle) == null) {
       w[ResType.stone] = w[ResType.stone]! + 0.08;
     }
     for (final r in ResType.values) {
@@ -3674,7 +3938,7 @@ class Game {
     if (over == null || under == null) return;
     for (final v in vills) {
       if (v.state == UState.gather && v.cargoType == over && v.cargo < 4) {
-        final r = _nearestResourceAt(Team.enemy, under, v.x, v.y, 2400);
+        final r = _nearestResourceAt(_me, under, v.x, v.y, 2400);
         if (r != null) orderGather(v, r);
         return;
       }
@@ -3689,7 +3953,7 @@ class Game {
     var camps = 0;
     for (final e in ents.values) {
       if (e is Building &&
-          e.team == Team.enemy &&
+          e.team == _me &&
           !e.dead &&
           (e.kind == BuildKind.lumber || e.kind == BuildKind.mine || e.kind == BuildKind.mill)) {
         camps++;
@@ -3733,7 +3997,7 @@ class Game {
       if (_smart == 2) Tech.ironSword,
       if (_smart == 2) Tech.chainMail,
     ];
-    final smith = findBuilding(Team.enemy, BuildKind.smith);
+    final smith = findBuilding(_me, BuildKind.smith);
     for (final k in order) {
       if (f.techs.contains(k)) continue;
       final ti = techInfo[k]!;
@@ -3741,7 +4005,7 @@ class Game {
       if (b == null || !b.built || b.queue.isNotEmpty) continue;
       if (f.age < ti.minAge) continue;
       if (f.food < ti.food + 60 || f.wood < ti.wood + 40 || f.gold < ti.gold) continue;
-      if (research(Team.enemy, b, k) == null) return;
+      if (research(_me, b, k) == null) return;
     }
   }
 
@@ -3752,7 +4016,7 @@ class Game {
     for (final r in [ResType.wood, ResType.food, ResType.stone]) {
       final limit = r == ResType.stone ? 700 : 650;
       if (_getRes(f, r) > limit) {
-        trade(Team.enemy, r, false);
+        trade(_me, r, false);
         _botTradeT = time;
         return;
       }
@@ -3760,7 +4024,7 @@ class Game {
   }
 
   bool _botBuildAt(BuildKind k, double x, double y, List<Unit> vills, {double near = 60}) {
-    if (costError(Team.enemy, k) != null) return false;
+    if (costError(_me, k) != null) return false;
     Unit? builder;
     var bd = 1e9;
     for (final v in vills) {
@@ -3777,8 +4041,8 @@ class Game {
       final r = near * (0.3 + i / 24 * 1.4);
       final px = (x + cos(a) * r).clamp(60.0, worldW - 60).toDouble();
       final py = (y + sin(a) * r).clamp(60.0, worldH - 60).toDouble();
-      if (canPlace(Team.enemy, k, px, py) == null) {
-        place(Team.enemy, k, px, py, [builder]);
+      if (canPlace(_me, k, px, py) == null) {
+        place(_me, k, px, py, [builder]);
         return true;
       }
     }
@@ -3795,14 +4059,14 @@ class Game {
     final a0 = step / 12 * 2 * pi, a1 = (step + 1) / 12 * 2 * pi;
     final x0 = hearth.x + cos(a0) * r, y0 = hearth.y + sin(a0) * r;
     final x1 = hearth.x + cos(a1) * r, y1 = hearth.y + sin(a1) * r;
-    placeWall(Team.enemy, k, x0, y0, x1, y1, builders);
+    placeWall(_me, k, x0, y0, x1, y1, builders);
     if (step % 3 == 1) {
       final am = (a0 + a1) / 2;
       final gx = hearth.x + cos(am) * r, gy = hearth.y + sin(am) * r;
       Building? best;
       var bd = 30.0;
       for (final e in ents.values) {
-        if (e is Building && e.team == Team.enemy && e.kind == k && !e.built) {
+        if (e is Building && e.team == _me && e.kind == k && !e.built) {
           final d = _d(e.x, e.y, gx, gy);
           if (d < bd) {
             bd = d;
@@ -3812,7 +4076,7 @@ class Game {
       }
       if (best != null) {
         ents.remove(best.id);
-        final g = addBuilding(Team.enemy, BuildKind.gate, best.x, best.y);
+        final g = addBuilding(_me, BuildKind.gate, best.x, best.y);
         g.amount = k == BuildKind.wall ? 1 : 0;
         g.maxHp = k == BuildKind.wall ? 1100 : 300;
         g.hp = max(1.0, g.maxHp * 0.1);
@@ -3828,19 +4092,19 @@ class Game {
     for (final e in ents.values) {
       if (e is Unit &&
           !e.dead &&
-          e.team == Team.enemy &&
+          e.team == _me &&
           e.kind == UnitKind.sheep &&
           _dist(e, hearth) < 500) {
         orderAttack(v, e);
         return;
       }
     }
-    final f = fac[Team.enemy]!;
-    final first = _smart == 0 ? _pickResType(Team.enemy) : _botNeed(_botVills(), f);
-    Entity? r = _nearestResourceAt(Team.enemy, first, v.x, v.y, 3000);
+    final f = fac[_me]!;
+    final first = _smart == 0 ? _pickResType(_me) : _botNeed(_botVills(), f);
+    Entity? r = _nearestResourceAt(_me, first, v.x, v.y, 3000);
     if (r == null) {
       for (final t in ResType.values) {
-        r = _nearestResourceAt(Team.enemy, t, hearth.x, hearth.y, 3000);
+        r = _nearestResourceAt(_me, t, hearth.x, hearth.y, 3000);
         if (r != null) break;
       }
     }
@@ -3849,11 +4113,11 @@ class Game {
 
   List<Unit> _botVills() => ents.values
       .whereType<Unit>()
-      .where((u) => !u.dead && u.team == Team.enemy && u.kind == UnitKind.villager)
+      .where((u) => !u.dead && u.team == _me && u.kind == UnitKind.villager)
       .toList();
 
   bool _botBuild(BuildKind k, Building hearth, List<Unit> vills) {
-    if (costError(Team.enemy, k) != null) return false;
+    if (costError(_me, k) != null) return false;
     Unit? builder;
     for (final v in vills) {
       if (v.state != UState.build) {
@@ -3867,8 +4131,8 @@ class Game {
       final r = 120 + rng.nextDouble() * 100;
       final x = hearth.x + cos(a) * r;
       final y = hearth.y + sin(a) * r;
-      if (canPlace(Team.enemy, k, x, y) == null) {
-        place(Team.enemy, k, x, y, [builder]);
+      if (canPlace(_me, k, x, y) == null) {
+        place(_me, k, x, y, [builder]);
         return true;
       }
     }

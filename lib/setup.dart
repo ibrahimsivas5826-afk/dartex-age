@@ -310,6 +310,8 @@ class _SetupPageState extends State<SetupPage> {
   MapType map = MapType.lakes;
   MapSize size = MapSize.medium;
   int speedIx = 1;
+  int botN = 1;
+  bool allied = true;
   Difficulty diff = Difficulty.orta;
 
   Widget _section(String title, Widget child) => Padding(
@@ -371,10 +373,16 @@ class _SetupPageState extends State<SetupPage> {
     final rnd = Random();
     final others = Civ.values.where((c) => c != civ).toList();
     final rc = rival ?? others[rnd.nextInt(others.length)];
+    final civs = [rc];
+    for (var i = 1; i < botN; i++) {
+      civs.add(others[rnd.nextInt(others.length)]);
+    }
     final g = Game(DateTime.now().millisecondsSinceEpoch & 0xffff, diff,
-        civ: civ, rivalCiv: rc, mapType: map, size: size);
+        civ: civ, rivalCiv: rc, mapType: map, size: size, bots: botN, allied: allied, botCivs: civs);
     g.gameSpeed = speedInfo[speedIx][2] as double;
-    g.say('Rakibin: ${civInfo[rc]!.name} ${civInfo[rc]!.emoji}');
+    g.say(botN == 1
+        ? 'Rakibin: ${civInfo[rc]!.name} ${civInfo[rc]!.emoji}'
+        : '$botN rakip: ${civs.map((c) => civInfo[c]!.emoji).join(' ')}${allied ? ' (sana karşı birlikte)' : ' (herkes herkese)'}');
     Navigator.of(context).pop(g);
   }
 
@@ -470,6 +478,28 @@ class _SetupPageState extends State<SetupPage> {
                                         diff == d, () => setState(() => diff = d), w: 105),
                                 ])),
                           ),
+                          SizedBox(
+                            width: 360,
+                            child: _section(
+                                'Bot sayısı',
+                                Wrap(children: [
+                                  for (var n = 1; n <= 3; n++)
+                                    _card(['🤖', '🤖🤖', '🤖🤖🤖'][n - 1], '$n bot', '', botN == n,
+                                        () => setState(() => botN = n), w: 105),
+                                ])),
+                          ),
+                          if (botN > 1)
+                            SizedBox(
+                              width: 360,
+                              child: _section(
+                                  'Botlar',
+                                  Wrap(children: [
+                                    _card('🤝', 'Birlikte', 'Hepsi sana karşı', allied,
+                                        () => setState(() => allied = true), w: 160),
+                                    _card('⚔️', 'Herkes herkese', 'Birbirleriyle de savaşırlar', !allied,
+                                        () => setState(() => allied = false), w: 160),
+                                  ])),
+                            ),
                           SizedBox(
                             width: 470,
                             child: _section(
