@@ -31,7 +31,7 @@ def reset():
     w.use_nodes = True
     bg = w.node_tree.nodes['Background']
     bg.inputs[0].default_value = (0.62, 0.72, 0.85, 1)
-    bg.inputs[1].default_value = 0.32
+    bg.inputs[1].default_value = 0.55
     sc.world = w
     sun = bpy.data.lights.new('sun', 'SUN')
     sun.energy = 3.2
@@ -623,6 +623,31 @@ def setup_camera_and_fit(margin=0.25):
     return px
 
 
+def _soften_shadow(full_path, obj_path, k=0.5):
+    full = bpy.data.images.load(full_path)
+    obj = bpy.data.images.load(obj_path)
+    fp = list(full.pixels)
+    op = obj.pixels[:]
+    for i in range(0, len(fp), 4):
+        oa = op[i + 3]
+        if oa < 0.999:
+            # nesne yoksa (ya da kenarı) bu piksel gölgedir
+            sa = fp[i + 3]
+            shadow = max(0.0, sa - oa) * k
+            a = oa + shadow * (1 - oa)
+            if a > 0:
+                for c in range(3):
+                    fp[i + c] = (op[i + c] * oa) / a if oa > 0 else 0.0
+            fp[i + 3] = a
+    full.pixels[:] = fp
+    full.filepath_raw = full_path
+    full.file_format = 'PNG'
+    full.save()
+    bpy.data.images.remove(full)
+    bpy.data.images.remove(obj)
+    os.remove(obj_path)
+
+
 def render_one(name, fn, age):
     global MAT
     reset()
@@ -640,8 +665,16 @@ def render_one(name, fn, age):
     px = setup_camera_and_fit()
     sc = bpy.context.scene
     out = os.path.join(OUT, f'{name}_{age}.png')
+    # 1) gölgeli çekim, 2) sadece nesne (gölgesiz) → gölgeyi yarı saydam yap
     sc.render.filepath = out
     bpy.ops.render.render(write_still=True)
+    g = sc.objects['ground']
+    g.hide_render = True
+    obj_out = out.replace('.png', '_obj.png')
+    sc.render.filepath = obj_out
+    bpy.ops.render.render(write_still=True)
+    g.hide_render = False
+    _soften_shadow(out, obj_out)
     info = {
         'w': sc.render.resolution_x,
         'h': sc.render.resolution_y,

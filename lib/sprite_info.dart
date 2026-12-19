@@ -1,4 +1,4 @@
-// Otomatik üretildi (blend/build3d.py): 3D modelden çekilmiş bina resimleri.
+// Otomatik üretildi (tools/build3d.py): 3D modelden çekilmiş bina resimleri.
 // [genişlik, yükseklik, zeminX, zeminY, bayrakX, bayrakY, göbekX, göbekY] (piksel)
 const Map<String, List<double>> spriteInfo = {
   'archery_2': [290.0, 231.0, 111.8, 165.9, 25.4, 13.5, -1.0, -1.0],
