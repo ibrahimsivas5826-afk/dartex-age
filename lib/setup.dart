@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'game.dart';
 import 'main.dart';
 import 'sound.dart';
+import 'sprites.dart';
 
 // ===================================================================== açılış
 
@@ -23,6 +24,7 @@ class _IntroPageState extends State<IntroPage> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    Sprites.load();
     _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200))
       ..addListener(() {
         if (!_sounded && _c.value > 0.52) {

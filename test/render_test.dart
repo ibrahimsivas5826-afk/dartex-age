@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ilk_nesil/game.dart';
 import 'package:ilk_nesil/painters.dart';
 import 'package:ilk_nesil/setup.dart';
+import 'package:ilk_nesil/sprites.dart';
 
 // Bu test oyunu çizer ve ekran görüntülerini günlüğe yazar (geliştirme için).
 
@@ -67,6 +68,8 @@ Building hearthOf(Game g, Team t) => g.findBuilding(t, BuildKind.hearth)!;
 void main() {
   testWidgets('ekran goruntuleri ve duvar davranisi', (tester) async {
     await tester.runAsync(() async {
+      await Sprites.load();
+      log('3B bina resimleri: ${Sprites.img.length}');
       // ---------------- sahne 1: taş duvar halkası + kapı, çağ 3
       final g = Game(42, Difficulty.orta);
       final h = hearthOf(g, Team.player);

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'game.dart';
+import 'sprite_info.dart';
+import 'sprites.dart';
 
 const Color playerCol = Color(0xFF3F7FD6);
 const Color enemyCol = Color(0xFFD64545);
@@ -1656,8 +1658,54 @@ class WorldPainter extends CustomPainter {
     c.drawLine(Offset(x, y - 3), Offset(x, y + 3), _stroke(const Color(0xFF5D4027), 0.8));
   }
 
+  /// 3D modelden çekilmiş resimle çiz; resim yoksa false döner.
+  bool _drawSprite(Canvas c, BuildKind k, double x, double y, Team team) {
+    final key = Sprites.keyFor(k, g.fac[team]?.age ?? 1);
+    if (key == null) return false;
+    final im = Sprites.img[key]!;
+    final inf = spriteInfo[key]!;
+    const ppu = Sprites.ppu;
+    final left = x - inf[2] / ppu, top = y - inf[3] / ppu;
+    c.drawImageRect(im, Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
+        Rect.fromLTWH(left, top, inf[0] / ppu, inf[1] / ppu), Paint()..filterQuality = FilterQuality.medium);
+    if (k == BuildKind.mill && inf[6] >= 0) {
+      final hub = Offset(left + inf[6] / ppu, top + inf[7] / ppu);
+      final rot = t * 1.4 + x * 0.01;
+      for (var i = 0; i < 4; i++) {
+        final a = rot + i * pi / 2;
+        final tip = hub + Offset(cos(a) * 30, sin(a) * 30);
+        c.drawLine(hub, tip, _stroke(const Color(0xFF5D4027), 2.2));
+        final nx = -sin(a), ny = cos(a);
+        final sail = Path()
+          ..moveTo(hub.dx + cos(a) * 9, hub.dy + sin(a) * 9)
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo(tip.dx + nx * 8, tip.dy + ny * 8)
+          ..lineTo(hub.dx + cos(a) * 9 + nx * 8, hub.dy + sin(a) * 9 + ny * 8)
+          ..close();
+        c.drawPath(sail, _p(const Color(0xE6F5F0E1)));
+        c.drawPath(sail, _stroke(const Color(0xFF8D6E4A), 0.8));
+      }
+      c.drawCircle(hub, 3.2, _p(const Color(0xFF4E342E)));
+    }
+    if (inf[4] >= 0) {
+      // takım bayrağı (dalgalanan kumaş)
+      final p0 = Offset(left + inf[4] / ppu, top + inf[5] / ppu);
+      final w = sin(t * 4 + x * 0.05) * 1.6;
+      final cloth = Path()
+        ..moveTo(p0.dx, p0.dy)
+        ..quadraticBezierTo(p0.dx + 6, p0.dy - 1 + w, p0.dx + 12, p0.dy + 1 + w)
+        ..lineTo(p0.dx + 12, p0.dy + 8 + w)
+        ..quadraticBezierTo(p0.dx + 6, p0.dy + 6 - w * 0.5, p0.dx, p0.dy + 7)
+        ..close();
+      c.drawPath(cloth, _p(teamColor(team)));
+      c.drawPath(cloth, _stroke(const Color(0x66000000), 0.8));
+    }
+    return true;
+  }
+
   void _buildingArt(
       Canvas c, BuildKind k, double x, double y, Team team, double amount) {
+    if (_drawSprite(c, k, x, y, team)) return;
     final col = teamColor(team);
     final age = (g.fac[team]?.age ?? 1).clamp(1, 3);
     final lit = g.night > 0.2;
