@@ -240,7 +240,7 @@ class WorldPainter extends CustomPainter {
   }
 
   static ui.Image? _groundImg;
-  static double _groundW = 0;
+
   static const double _gScale = 0.32;
 
   static int _groundKey = 0;
@@ -321,7 +321,7 @@ class WorldPainter extends CustomPainter {
       }
     }
     // kayalıklar (dağlık harita): gölgeli kaya sırtları
-    final n = gridN;
+    const n = Game.gridN;
     final rockDark = Paint()..color = const Color(0xFF5E5A55);
     final rockMid = Paint()..color = const Color(0xFF8A847C);
     final rockLite = Paint()..color = const Color(0xFFB5AEA4);
@@ -836,7 +836,7 @@ class WorldPainter extends CustomPainter {
     if (_groundImg == null || _groundKey != key) {
       _groundImg?.dispose();
       _groundImg = _bakeGround(g);
-      _groundW = worldW;
+
       _groundKey = key;
       _decos = _makeDecos();
     }
