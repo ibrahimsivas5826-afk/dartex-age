@@ -66,6 +66,111 @@ Uint8List buildFogPixels(Game g) {
   return px;
 }
 
+/// 3 boyutlu görünüm ayarı (açık: zemin eğik ve derinlikli, binalar dik durur).
+bool view3d = true;
+
+/// Eğik (perspektifli) kamera: zemin noktası ↔ ekran noktası dönüşümü.
+class Cam3D {
+  static const double ang = 0.70; // eğim açısı (radyan, ~40°)
+  final double camX, camY, zoom, w, h;
+  final bool on;
+  final double s, c, d;
+  Cam3D(this.camX, this.camY, this.zoom, this.w, this.h, this.on)
+      : s = sin(ang),
+        c = cos(ang),
+        d = h * 1.45;
+
+  Offset toScreen(double x, double y) {
+    final u = (x - camX) * zoom - w / 2, v = (y - camY) * zoom - h / 2;
+    if (!on) return Offset(u + w / 2, v + h / 2);
+    final ww = 1 - v * s / d;
+    return Offset(w / 2 + u / ww, h / 2 + v * c / ww);
+  }
+
+  /// Bu derinlikte bir dünya pikselinin ekrandaki büyüklüğü
+  double scaleAt(double y) {
+    if (!on) return zoom;
+    final v = (y - camY) * zoom - h / 2;
+    return zoom / (1 - v * s / d);
+  }
+
+  Offset toWorld(Offset p) {
+    if (!on) return Offset(p.dx / zoom + camX, p.dy / zoom + camY);
+    final X = p.dx - w / 2, Y = p.dy - h / 2;
+    final den = max(0.08, c + Y * s / d);
+    final v = Y / den;
+    final ww = 1 - v * s / d;
+    final u = X * ww;
+    return Offset(camX + (u + w / 2) / zoom, camY + (v + h / 2) / zoom);
+  }
+
+  /// Ekranda görünen zemin alanını kaplayan dünya dikdörtgeni
+  Rect worldView() {
+    final pts = [
+      toWorld(Offset.zero),
+      toWorld(Offset(w, 0)),
+      toWorld(Offset(0, h)),
+      toWorld(Offset(w, h)),
+    ];
+    var l = pts.first.dx, r = l, t = pts.first.dy, b = t;
+    for (final q in pts) {
+      l = min(l, q.dx);
+      r = max(r, q.dx);
+      t = min(t, q.dy);
+      b = max(b, q.dy);
+    }
+    return Rect.fromLTRB(l, t, r, b);
+  }
+
+  /// Zemin çizimi için 4x4 perspektif matrisi (sütun sıralı)
+  Float64List groundMatrix() {
+    // M = T(w/2,h/2) · P · Rx(-ang) · T(-w/2,-h/2) · S(zoom) · T(-camX,-camY)
+    final m = List<double>.filled(16, 0);
+    // satır-sütun yardımcıları (satır öncelikli hesap, sonra sütun sırasına çevir)
+    List<List<double>> mul(List<List<double>> a, List<List<double>> b) => [
+          for (var i = 0; i < 4; i++)
+            [for (var j = 0; j < 4; j++) a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] + a[i][3] * b[3][j]]
+        ];
+    List<List<double>> tr(double x, double y) => [
+          [1, 0, 0, x],
+          [0, 1, 0, y],
+          [0, 0, 1, 0],
+          [0, 0, 0, 1]
+        ];
+    final sc = [
+      [zoom, 0.0, 0.0, 0.0],
+      [0.0, zoom, 0.0, 0.0],
+      [0.0, 0.0, 1.0, 0.0],
+      [0.0, 0.0, 0.0, 1.0]
+    ];
+    // Rx(-ang): y' = y c, z' = -y s
+    final rx = [
+      [1.0, 0.0, 0.0, 0.0],
+      [0.0, c, s, 0.0],
+      [0.0, -s, c, 0.0],
+      [0.0, 0.0, 0.0, 1.0]
+    ];
+    final pr = [
+      [1.0, 0.0, 0.0, 0.0],
+      [0.0, 1.0, 0.0, 0.0],
+      [0.0, 0.0, 1.0, 0.0],
+      [0.0, 0.0, 1 / d, 1.0]
+    ];
+    var r = tr(w / 2, h / 2);
+    r = mul(r, pr);
+    r = mul(r, rx);
+    r = mul(r, tr(-w / 2, -h / 2));
+    r = mul(r, sc);
+    r = mul(r, tr(-camX, -camY));
+    for (var i = 0; i < 4; i++) {
+      for (var j = 0; j < 4; j++) {
+        m[j * 4 + i] = r[i][j];
+      }
+    }
+    return Float64List.fromList(m);
+  }
+}
+
 class _Bird {
   double x, y, vx, vy, ph;
   _Bird(this.x, this.y, this.vx, this.vy, this.ph);
@@ -88,8 +193,38 @@ class WorldPainter extends CustomPainter {
   final ui.Image? fogImg;
   final Offset? wallStart;
 
+  final bool tilt;
+
   WorldPainter(this.g, this.camX, this.camY, this.zoom, this.sel, this.ghost,
-      this.ghostKind, this.ghostOk, this.box, this.fogImg, this.wallStart);
+      this.ghostKind, this.ghostOk, this.box, this.fogImg, this.wallStart,
+      {this.tilt = false});
+
+  late Cam3D _cam;
+
+  void _groundSpace(Canvas canvas) {
+    if (tilt) {
+      canvas.transform(_cam.groundMatrix());
+    } else {
+      canvas.scale(zoom);
+      canvas.translate(-camX, -camY);
+    }
+  }
+
+  /// Dik duran nesneyi (birim, bina, ağaç) derinliğine göre ölçekleyip çizer.
+  void _upright(Canvas canvas, double x, double y, void Function() draw) {
+    if (!tilt) {
+      draw();
+      return;
+    }
+    final q = _cam.toScreen(x, y);
+    final k = _cam.scaleAt(y);
+    canvas.save();
+    canvas.translate(q.dx, q.dy);
+    canvas.scale(k);
+    canvas.translate(-x, -y);
+    draw();
+    canvas.restore();
+  }
 
   static ui.Image? _groundImg;
   static double _groundW = 0;
@@ -280,12 +415,22 @@ class WorldPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, _p(const Color(0xFF111111)));
+    _cam = Cam3D(camX, camY, zoom, size.width, size.height, tilt);
+    if (tilt) {
+      // uzakta gökyüzü/sis tonu
+      canvas.drawRect(
+          Offset.zero & size,
+          Paint()
+            ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height * 0.5),
+                const [Color(0xFF6F8FA8), Color(0xFF2B3A2A)]));
+    }
     canvas.save();
-    canvas.scale(zoom);
-    canvas.translate(-camX, -camY);
+    _groundSpace(canvas);
 
     final vw = size.width / zoom, vh = size.height / zoom;
-    final view = Rect.fromLTWH(camX - 100, camY - 100, vw + 200, vh + 200);
+    final view = tilt
+        ? _cam.worldView().inflate(120)
+        : Rect.fromLTWH(camX - 100, camY - 100, vw + 200, vh + 200);
 
     _ground(canvas, view);
     _drawWater(canvas, view);
@@ -318,9 +463,14 @@ class WorldPainter extends CustomPainter {
     for (final b in farms) {
       _drawBuilding(canvas, b);
     }
+    if (tilt) {
+      // zemin bitti: dik nesneler ekran uzayında, derinliğe göre ölçekli çizilir
+      canvas.restore();
+      canvas.save();
+    }
     for (final r in res) {
       if (r.type == ResType.stone || r.type == ResType.gold) {
-        _drawStone(canvas, r);
+        _upright(canvas, r.x, r.y, () => _drawStone(canvas, r));
       }
     }
 
@@ -331,17 +481,24 @@ class WorldPainter extends CustomPainter {
     ];
     draw.sort((a, b) => a.y.compareTo(b.y));
     for (final e in draw) {
-      if (e is ResNode) {
-        if (e.type == ResType.wood) {
-          _drawTree(canvas, e);
-        } else {
-          _drawBush(canvas, e);
+      _upright(canvas, e.x, e.y, () {
+        if (e is ResNode) {
+          if (e.type == ResType.wood) {
+            _drawTree(canvas, e);
+          } else {
+            _drawBush(canvas, e);
+          }
+        } else if (e is Building) {
+          _drawBuilding(canvas, e);
+        } else if (e is Unit) {
+          _drawUnit(canvas, e);
         }
-      } else if (e is Building) {
-        _drawBuilding(canvas, e);
-      } else if (e is Unit) {
-        _drawUnit(canvas, e);
-      }
+      });
+    }
+    if (tilt) {
+      canvas.restore();
+      canvas.save();
+      _groundSpace(canvas);
     }
 
     for (final b in g.beams) {
@@ -364,11 +521,22 @@ class WorldPainter extends CustomPainter {
     _night(canvas, view);
     _fog(canvas, view);
 
+    if (tilt) {
+      canvas.restore();
+      canvas.save();
+    }
     for (final f in g.floats) {
       final k = f.life / 1.4;
       final a = (k.clamp(0.0, 1.0) * 255).round();
-      _text(canvas, f.text, 13, Offset(f.x, f.y - (1 - k) * 34),
-          color: Color(f.color).withAlpha(a), bold: true);
+      _upright(canvas, f.x, f.y, () {
+        _text(canvas, f.text, 13, Offset(f.x, f.y - (1 - k) * 34),
+            color: Color(f.color).withAlpha(a), bold: true);
+      });
+    }
+    if (tilt) {
+      canvas.restore();
+      canvas.save();
+      _groundSpace(canvas);
     }
 
     if (ghost != null && ghostKind != null && isWall(ghostKind!)) {
@@ -403,9 +571,19 @@ class WorldPainter extends CustomPainter {
           rect,
           _stroke(ghostOk ? const Color(0xFF44FF44) : const Color(0xFFFF4444),
               2));
-      canvas.saveLayer(rect.inflate(40), _p(const Color(0x99FFFFFF)));
-      _buildingArt(canvas, ghostKind!, ghost!.dx, ghost!.dy, Team.player, 600);
-      canvas.restore();
+      if (tilt) {
+        canvas.restore();
+        canvas.save();
+        _upright(canvas, ghost!.dx, ghost!.dy, () {
+          canvas.saveLayer(rect.inflate(40), _p(const Color(0x99FFFFFF)));
+          _buildingArt(canvas, ghostKind!, ghost!.dx, ghost!.dy, Team.player, 600);
+          canvas.restore();
+        });
+      } else {
+        canvas.saveLayer(rect.inflate(40), _p(const Color(0x99FFFFFF)));
+        _buildingArt(canvas, ghostKind!, ghost!.dx, ghost!.dy, Team.player, 600);
+        canvas.restore();
+      }
     }
     canvas.restore();
 

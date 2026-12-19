@@ -19,12 +19,12 @@ Future<ui.Image> fogImage(Game g) {
 }
 
 Future<void> shot(String name, Game g, double cx, double cy, double zoom,
-    {Size size = const Size(900, 500), Set<int>? sel}) async {
+    {Size size = const Size(900, 500), Set<int>? sel, bool tilt = false}) async {
   final rec = ui.PictureRecorder();
   final c = Canvas(rec);
   final fog = await fogImage(g);
   final p = WorldPainter(g, cx - size.width / zoom / 2, cy - size.height / zoom / 2,
-      zoom, sel ?? <int>{}, null, null, false, null, fog, null);
+      zoom, sel ?? <int>{}, null, null, false, null, fog, null, tilt: tilt);
   p.paint(c, size);
   final img =
       await rec.endRecording().toImage(size.width.toInt(), size.height.toInt());
@@ -266,6 +266,7 @@ void main() {
       g0.update(0.05);
       final h0 = hearthOf(g0, Team.player);
       await shot('baslangic', g0, h0.x + 60, h0.y - 40, 1.0);
+      await shot('baslangic_3b', g0, h0.x + 60, h0.y - 40, 1.0, tilt: true);
 
       // ---------------- sahne 3: göl, balıkçılar, demir çağı ordusu, mancınık, anıt
       final g4 = Game(21, Difficulty.orta);
@@ -351,6 +352,19 @@ void main() {
       final eh = g3.findBuilding(Team.enemy, BuildKind.hearth);
       revealAll(g3);
       if (eh != null) await shot('rakip_koy', g3, eh.x, eh.y, 0.8);
+      if (eh != null) {
+        await shot('rakip_koy_3b', g3, eh.x, eh.y, 0.8, tilt: true);
+        await shot('rakip_koy_3b_yakin', g3, eh.x, eh.y + 60, 1.3, tilt: true);
+        // kamera dönüşümü gidiş-dönüş testi
+        final cam = Cam3D(eh.x - 450 / 0.8, eh.y - 250 / 0.8, 0.8, 900, 500, true);
+        var worst = 0.0;
+        for (final pt in [const Offset(10, 10), const Offset(450, 250), const Offset(880, 490), const Offset(120, 470)]) {
+          final w = cam.toWorld(pt);
+          final back = cam.toScreen(w.dx, w.dy);
+          worst = max(worst, (back - pt).distance);
+        }
+        log('3B kamera gidis-donus hatasi: ${worst.toStringAsFixed(3)} px, gorunen alan ${cam.worldView()}');
+      }
       // akşam ışığı ve yanan binalar
       if (eh != null) {
         var k = 0;

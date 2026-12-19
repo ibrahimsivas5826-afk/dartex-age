@@ -3315,7 +3315,12 @@ class Game {
     }
 
     if (!saving) {
+      // eksik askeri bina için odun biriktir
+      final needArch = f.age >= 2 && has(BuildKind.archery) == 0;
+      final needStable = f.age >= 3 && has(BuildKind.stable) == 0;
+      final reserve = (needArch || needStable) ? 150 : 0;
       for (final tent in tents) {
+        if (f.wood < reserve + 40) break;
         if (tent.queue.length < 2) {
           final k = _botPickUnit(f, tent.kind);
           if (k != null) train(Team.enemy, tent, k);
@@ -3390,16 +3395,20 @@ class Game {
     }
     // altın yetmiyorsa altınsız birlik
     w.removeWhere((k, _) => f.gold < unitStats[k]!.gold + 20 && unitStats[k]!.gold > 0);
-    // bu bina neyi yetiştiriyorsa ondan seç
-    w.removeWhere((k, _) => !trainsAt(at).contains(k));
     if (w.isEmpty) return at == BuildKind.tent ? UnitKind.spearman : null;
-    final tot = w.values.fold(0.0, (a, b) => a + b);
-    var r = rng.nextDouble() * tot;
+    // ordunun istenen bileşimine göre birlik seç; bu bina yapamıyorsa bu tur bekler
+    final totAll = w.values.fold(0.0, (a, b) => a + b);
+    var rr = rng.nextDouble() * totAll;
+    UnitKind pick = w.keys.first;
     for (final e in w.entries) {
-      r -= e.value;
-      if (r <= 0) return e.key;
+      rr -= e.value;
+      if (rr <= 0) {
+        pick = e.key;
+        break;
+      }
     }
-    return w.keys.first;
+    if (trainsAt(at).contains(pick)) return pick;
+    return null;
   }
 
   /// Ordu: topla, birlikte saldır, kötü giderse geri çekil.
@@ -3614,6 +3623,7 @@ class Game {
     for (final r in ResType.values) {
       if (_getRes(f, r) > 900) w[r] = w[r]! * 0.4;
     }
+    if (f.wood < 150) w[ResType.wood] = w[ResType.wood]! + 0.12;
     return w;
   }
 

@@ -448,7 +448,8 @@ class _GamePageState extends State<GamePage>
 
   // ------------------------------------------------------------ kamera
 
-  Offset _toWorld(Offset s) => Offset(s.dx / zoom + camX, s.dy / zoom + camY);
+  Cam3D get _cam3 => Cam3D(camX, camY, zoom, view.width, view.height, view3d);
+  Offset _toWorld(Offset s) => _cam3.toWorld(s);
 
   void _clampCam() {
     final vw = view.width / zoom, vh = view.height / zoom;
@@ -500,6 +501,38 @@ class _GamePageState extends State<GamePage>
     return null;
   }
 
+  /// 3B görünümde dokunulan nesne: ekranda çizildiği yere göre bulunur.
+  Entity? _hitScreen(Offset sp) {
+    final cam = _cam3;
+    Entity? best;
+    var bs = 1e9;
+    for (final e in game.ents.values) {
+      if (e.dead) continue;
+      if (e.team != Team.player && e is Unit && !game.seen(e.x, e.y)) continue;
+      if (!game.known(e.x, e.y)) continue;
+      final k = cam.scaleAt(e.y);
+      final q = cam.toScreen(e.x, e.y);
+      // nesnenin gövdesi ayağının biraz yukarısındadır
+      final lift = e is Unit ? 14.0 : (e is Building ? e.radius * 0.35 : 10.0);
+      final cx = q.dx, cy = q.dy - lift * k;
+      double d;
+      if (e is Building) {
+        d = max((sp.dx - cx).abs(), (sp.dy - cy).abs()) / k - e.radius;
+      } else {
+        d = sqrt(pow(sp.dx - cx, 2) + pow(sp.dy - cy, 2)) / k - e.radius;
+      }
+      final pad = e is Unit ? 14.0 : 8.0;
+      if (d < pad) {
+        final score = d - (e is Unit ? 10 : 0);
+        if (score < bs) {
+          bs = score;
+          best = e;
+        }
+      }
+    }
+    return best;
+  }
+
   Entity? _hit(Offset wp) {
     Entity? best;
     var bs = 1e9;
@@ -540,7 +573,7 @@ class _GamePageState extends State<GamePage>
     _demolishArm = -1;
     if (game.winner != null || placing != null) return;
     final wp = _toWorld(sp);
-    final hit = _hit(wp);
+    final hit = view3d ? _hitScreen(sp) : _hit(wp);
     final units = _selUnits();
     final villagers =
         units.where((u) => u.kind == UnitKind.villager).toList();
@@ -1446,7 +1479,7 @@ class _GamePageState extends State<GamePage>
                   onScaleEnd: _onScaleEnd,
                   child: CustomPaint(
                     painter: WorldPainter(game, camX, camY, zoom, Set<int>.of(sel),
-                        ghost, placing, ghostOk, box, _fogImg, wallStart),
+                        ghost, placing, ghostOk, box, _fogImg, wallStart, tilt: view3d),
                     size: Size.infinite,
                   ),
                 ),
@@ -1494,6 +1527,10 @@ class _GamePageState extends State<GamePage>
                                                 Team.player, BuildKind.hearth)
                                             ?.alarm ??
                                         false),
+                                _sideBtn(Icons.view_in_ar, view3d ? '2B' : '3B', () {
+                                  setState(() => view3d = !view3d);
+                                  _toast(view3d ? '3 boyutlu görünüm açık' : 'Düz (2B) görünüm');
+                                }),
                                 _sideBtn(Icons.close, 'Bırak',
                                     () => setState(sel.clear)),
                               ],
