@@ -1668,6 +1668,15 @@ class WorldPainter extends CustomPainter {
     final left = x - inf[2] / ppu, top = y - inf[3] / ppu;
     c.drawImageRect(im, Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
         Rect.fromLTWH(left, top, inf[0] / ppu, inf[1] / ppu), Paint()..filterQuality = FilterQuality.medium);
+    if (k == BuildKind.hearth && inf[6] >= 0) {
+      // bacadan duman
+      final hub = Offset(left + inf[6] / ppu, top + inf[7] / ppu);
+      for (var i = 0; i < 5; i++) {
+        final ph = (t * 0.35 + i / 5 + x * 0.001) % 1.0;
+        c.drawCircle(hub + Offset(sin(ph * 5 + i) * 4 + ph * 10, -ph * 46), 3 + ph * 9,
+            _p(Color.fromARGB(((1 - ph) * 120).round(), 225, 225, 225)));
+      }
+    }
     if (k == BuildKind.mill && inf[6] >= 0) {
       final hub = Offset(left + inf[6] / ppu, top + inf[7] / ppu);
       final rot = t * 1.4 + x * 0.01;
@@ -2552,11 +2561,84 @@ class WorldPainter extends CustomPainter {
     s.name;
   }
 
+  /// 3D modelden çekilmiş birim karesi (bekleme, yürüme, saldırı) ve takım rengi.
+  bool _drawUnitSprite(Canvas c, Unit u) {
+    final name = Sprites.unitNames[u.kind];
+    if (name == null) return false;
+    final im = Sprites.unitImg[name];
+    final inf = unitSpriteInfo[name];
+    if (im == null || inf == null) return false;
+    final x = u.x, y = u.y;
+    const ppu = Sprites.unitPpu;
+    final big = u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet || u.kind == UnitKind.horseman || u.kind == UnitKind.scout;
+    if (sel.contains(u.id)) {
+      final pulse = 1 + sin(t * 6) * 0.08;
+      final w = big ? 40.0 : 28.0;
+      c.drawOval(Rect.fromCenter(center: Offset(x, y + 3), width: w * pulse, height: w * 0.42 * pulse),
+          _p(const Color(0x33FFEB3B)));
+      c.drawOval(Rect.fromCenter(center: Offset(x, y + 3), width: w, height: w * 0.42),
+          _stroke(const Color(0xFFFFEB3B), 2));
+    }
+    var fr = 0;
+    if (u.moving) {
+      fr = 1 + ((u.walk / (big ? 9.0 : 6.0)).floor() % 4);
+    } else if (u.working) {
+      final rate = u.kind == UnitKind.villager ? 1.6 : 1.2;
+      fr = 5 + (((t * rate + u.id * 0.37) % 1.0) * 3).floor().clamp(0, 2);
+    }
+    final w = inf[0], h = inf[1];
+    final src = Rect.fromLTWH(fr * w, 0, w, h);
+    final dst = Rect.fromLTWH(x - inf[2] / ppu, y - inf[3] / ppu, w / ppu, h / ppu);
+    c.save();
+    if (u.face < 0) {
+      c.translate(x, 0);
+      c.scale(-1, 1);
+      c.translate(-x, 0);
+    }
+    final pnt = Paint()..filterQuality = FilterQuality.medium;
+    if (u.hitT > 0) {
+      pnt.colorFilter = const ColorFilter.mode(Color(0x55FF3B30), BlendMode.srcATop);
+    }
+    c.drawImageRect(im, src, dst, pnt);
+    final mk = Sprites.unitMask[name];
+    if (mk != null) {
+      c.drawImageRect(mk, src, dst,
+          Paint()
+            ..filterQuality = FilterQuality.medium
+            ..colorFilter = ColorFilter.mode(teamColor(u.team), BlendMode.modulate));
+    }
+    // yük: sırtta küçük bohça
+    if (u.cargo > 0 && u.kind == UnitKind.villager) {
+      final cc = u.cargoType == ResType.food
+          ? const Color(0xFFC62828)
+          : (u.cargoType == ResType.wood
+              ? const Color(0xFF8D6E63)
+              : (u.cargoType == ResType.gold ? const Color(0xFFFFC928) : const Color(0xFF9E9E9E)));
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - 9, y - 16, 6, 8), const Radius.circular(2)), _p(cc));
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - 9, y - 16, 6, 8), const Radius.circular(2)),
+          _stroke(const Color(0x88000000), 0.8));
+    }
+    c.restore();
+    final top = y - inf[3] / ppu * 0.92;
+    _hitSparks(c, u, y - 8);
+    if (u.hp < u.maxHp && !isAnimal(u.kind)) {
+      _bar(c, x, top - 6, big ? 30 : 22, u.hp / u.maxHp, const Color(0xFF66BB6A));
+    } else if (u.hp < u.maxHp && u.kind != UnitKind.sheep) {
+      _bar(c, x, top - 6, 18, u.hp / u.maxHp, const Color(0xFF66BB6A));
+    }
+    _healMark(c, u, top - 10);
+    if (u.name != null) {
+      _text(c, u.name!, 10, Offset(x, top - 14), bold: true);
+    }
+    return true;
+  }
+
   void _drawUnit(Canvas c, Unit u) {
     if (isNaval(u.kind)) {
       _drawShip(c, u);
       return;
     }
+    if (_drawUnitSprite(c, u)) return;
     if (u.kind == UnitKind.trebuchet ||
         u.kind == UnitKind.deer ||
         u.kind == UnitKind.wolf ||

@@ -69,7 +69,7 @@ void main() {
   testWidgets('ekran goruntuleri ve duvar davranisi', (tester) async {
     await tester.runAsync(() async {
       await Sprites.load();
-      log('3B bina resimleri: ${Sprites.img.length}');
+      log('3B bina resimleri: ${Sprites.img.length}, birim seritleri: ${Sprites.unitImg.length}, maske: ${Sprites.unitMask.length}');
       // ---------------- sahne 1: taş duvar halkası + kapı, çağ 3
       final g = Game(42, Difficulty.orta);
       final h = hearthOf(g, Team.player);

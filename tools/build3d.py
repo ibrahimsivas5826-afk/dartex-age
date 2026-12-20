@@ -78,7 +78,17 @@ def mat(name, col, rough=0.8, kind='plain', scale=8.0, col2=None, metal=0.0, emi
         br.inputs['Color2'].default_value = (*c2, 1)
         br.inputs['Mortar'].default_value = (col[0] * 0.55, col[1] * 0.55, col[2] * 0.55, 1)
         br.inputs['Mortar Size'].default_value = 0.025
-        nt.links.new(tc.outputs['Object'], br.inputs['Vector'])
+        # tuğla sıraları yatay olsun: (x+y, z) düzlemi
+        sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+        nt.links.new(tc.outputs['Object'], sep.inputs[0])
+        add = nt.nodes.new('ShaderNodeMath')
+        add.operation = 'ADD'
+        nt.links.new(sep.outputs[0], add.inputs[0])
+        nt.links.new(sep.outputs[1], add.inputs[1])
+        comb = nt.nodes.new('ShaderNodeCombineXYZ')
+        nt.links.new(add.outputs[0], comb.inputs[0])
+        nt.links.new(sep.outputs[2], comb.inputs[1])
+        nt.links.new(comb.outputs[0], br.inputs['Vector'])
         nt.links.new(br.outputs['Color'], bsdf.inputs['Base Color'])
         bump = nt.nodes.new('ShaderNodeBump')
         bump.inputs['Strength'].default_value = 0.35
@@ -559,7 +569,69 @@ def b_mill(age):
     flag(-1.0, 0.8, 0, 2.2)
 
 
+def b_hearth(age):
+    """Köy merkezi (ana ev): çağa göre kütük uzun ev, ahşap iskeletli konak, taş salon."""
+    if age == 1:
+        box(0, 0.4, 0, 4.4, 3.0, 1.6, MAT['logs'])
+        prism(0, 0.4, 1.6, 4.4, 3.0, 1.7, MAT['thatch'], 'x', over=0.3)
+        box(-1.0, -1.1, 0, 1.4, 0.06, 0.1, MAT['dark'])
+        # sundurma
+        for px in (-0.9, 0.9):
+            box(px, -1.55, 0, 0.14, 0.14, 1.3, MAT['dark'])
+        prism(0, -1.55, 1.3, 2.2, 0.9, 0.35, MAT['thatch'], 'x', over=0.1)
+        door(0, -1.1, 0, 0.8, 1.1, MAT['door'])
+        for wx in (-1.6, 1.6):
+            window(wx, -1.1, 0.7, 0.35, 0.3, MAT['window'])
+        box(1.3, 0.9, 2.2, 0.45, 0.45, 1.6, MAT['stone2'])   # baca
+        hub = (1.3, 0.9, 3.85)
+        # odun yığını ve fıçılar
+        for row in range(2):
+            for i in range(3 - row):
+                cyl(-2.6 + i * 0.36 + row * 0.18, -0.6, 0.17 + row * 0.3, 0.17, 1.0, MAT['logs'], n=10, rot=(math.radians(90), 0, 0))
+        barrel(2.6, -0.6, 0)
+        flag(-2.3, 1.6, 0, 3.4)
+    elif age == 2:
+        box(0, 0.4, 0, 4.8, 3.2, 0.4, MAT['stone2'])
+        box(0, 0.4, 0.4, 4.6, 3.0, 2.4, MAT['plaster'])
+        timbers(0, 0.4 - 1.5, 0.4, 4.6, 2.4, MAT['dark'], n=6)
+        prism(0, 0.4, 2.8, 4.6, 3.0, 1.6, MAT['shingle'], 'x', over=0.3)
+        # yan kanat
+        box(-2.9, 0.6, 0.0, 1.4, 2.0, 1.8, MAT['plaster'])
+        prism(-2.9, 0.6, 1.8, 1.4, 2.0, 0.9, MAT['shingle'], 'y', over=0.15)
+        door(0, -1.1, 0.4, 0.9, 1.3, MAT['door'])
+        for wx in (-1.5, 1.5):
+            window(wx, -1.1, 1.0, 0.4, 0.45, MAT['window'])
+            window(wx, -1.1, 2.0, 0.35, 0.35, MAT['window'])
+        box(1.5, 1.0, 3.0, 0.5, 0.5, 1.8, MAT['stone2'])
+        hub = (1.5, 1.0, 4.85)
+        barrel(2.7, -0.7, 0)
+        crate(2.4, -1.1, 0, 0.4)
+        flag(0, 0.4, 4.4, 1.2)
+    else:
+        box(0, 0.4, 0, 5.2, 3.6, 2.6, MAT['stone'])
+        box(0, 0.4, 2.5, 5.4, 3.8, 0.2, MAT['stone2'])
+        prism(0, 0.4, 2.7, 5.2, 3.6, 1.5, MAT['slate'] if age >= 4 else MAT['tile'], 'x', over=0.25)
+        # ön kule
+        box(0, -1.2, 0, 1.8, 1.4, 3.8, MAT['stone'])
+        crenels(0, -1.2, 3.8, 1.8, 1.4, MAT['stone'], s=0.26, h=0.28)
+        pyramid(0, -1.2, 4.08, 1.5, 1.1, 1.3, MAT['slate'] if age >= 4 else MAT['tile'], over=0.08)
+        door(0, -1.9, 0, 0.9, 1.4, MAT['door'])
+        window(0, -1.9, 2.4, 0.25, 0.5, MAT['window'])
+        for wx in (-1.9, 1.9):
+            window(wx, -1.4, 1.1, 0.35, 0.5, MAT['window'])
+            box(wx, -1.45, 1.8, 0.45, 0.04, 0.8, MAT['red'])
+        box(1.9, 1.2, 2.9, 0.5, 0.5, 1.6, MAT['stone2'])
+        hub = (1.9, 1.2, 4.55)
+        if age >= 4:
+            sphere(0, -1.2, 5.45, 0.18, MAT['gold'])
+        flag(0, -1.2, 5.4, 1.0)
+    e = bpy.data.objects.new('HUB', None)
+    e.location = hub
+    bpy.context.scene.collection.objects.link(e)
+
+
 BUILDINGS = {
+    'hearth': (b_hearth, [1, 2, 3, 4]),
     'hut': (b_hut, [1, 2, 3]),
     'storage': (b_storage, [1, 2, 3]),
     'tent': (b_tent, [1, 2, 3]),

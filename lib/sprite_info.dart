@@ -1,10 +1,14 @@
-// Otomatik üretildi (tools/build3d.py): 3D modelden çekilmiş bina resimleri.
-// [genişlik, yükseklik, zeminX, zeminY, bayrakX, bayrakY, göbekX, göbekY] (piksel)
+// Otomatik üretildi (tools/build3d.py ve tools/units3d.py): 3D modelden çekilmiş resimler.
+// Binalar: [genişlik, yükseklik, zeminX, zeminY, bayrakX, bayrakY, göbekX, göbekY] (piksel)
 const Map<String, List<double>> spriteInfo = {
   'archery_2': [290.0, 231.0, 111.8, 165.9, 25.4, 13.5, -1.0, -1.0],
   'archery_3': [290.0, 231.0, 111.8, 165.9, 25.4, 13.5, -1.0, -1.0],
   'castle_3': [590.0, 428.0, 181.3, 320.9, 181.3, 13.5, -1.0, -1.0],
   'castle_4': [590.0, 428.0, 181.3, 320.9, 181.3, 13.5, -1.0, -1.0],
+  'hearth_1': [453.0, 285.0, 144.6, 213.9, 34.2, 13.5, 207.0, 20.5],
+  'hearth_2': [564.0, 321.0, 192.0, 261.4, 192.0, 13.5, 264.0, 22.6],
+  'hearth_3': [523.0, 337.0, 148.8, 252.8, 148.8, 30.3, 240.0, 19.1],
+  'hearth_4': [523.0, 337.0, 148.8, 252.8, 148.8, 30.3, 240.0, 19.1],
   'hut_1': [293.0, 165.0, 80.2, 114.0, 140.2, 33.3, -1.0, -1.0],
   'hut_2': [293.0, 165.0, 80.2, 114.0, 140.2, 33.3, -1.0, -1.0],
   'hut_3': [293.0, 200.0, 80.2, 149.8, 140.2, 69.1, -1.0, -1.0],
@@ -35,4 +39,20 @@ const Map<String, List<double>> spriteInfo = {
   'tent_3': [360.0, 218.0, 114.5, 162.9, 114.5, 13.5, -1.0, -1.0],
   'tower_3': [416.0, 326.0, 60.0, 280.0, 60.0, 13.5, -1.0, -1.0],
   'wonder_4': [653.0, 505.0, 216.5, 353.6, 216.5, 13.5, -1.0, -1.0],
+};
+
+// Birimler: 8 karelik şerit; [kare genişliği, yükseklik, zeminX, zeminY, maske var mı]
+const Map<String, List<double>> unitSpriteInfo = {
+  'archer': [125.0, 108.0, 34.1, 81.0, 1.0],
+  'deer': [121.0, 104.0, 35.7, 62.2, 0.0],
+  'guard': [96.0, 115.0, 30.7, 86.7, 1.0],
+  'horseman': [169.0, 173.0, 50.0, 130.9, 1.0],
+  'priest': [134.0, 137.0, 49.5, 90.0, 1.0],
+  'ram': [178.0, 185.0, 68.7, 109.0, 1.0],
+  'scout': [187.0, 177.0, 50.0, 120.4, 1.0],
+  'sheep': [75.0, 79.0, 27.8, 54.6, 0.0],
+  'spearman': [147.0, 147.0, 62.7, 99.1, 1.0],
+  'trebuchet': [203.0, 254.0, 91.6, 199.3, 1.0],
+  'villager': [89.0, 111.0, 30.2, 80.6, 1.0],
+  'wolf': [100.0, 93.0, 33.6, 56.9, 0.0],
 };

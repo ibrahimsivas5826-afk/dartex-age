@@ -8,6 +8,27 @@ import 'sprite_info.dart';
 /// 3D modellerden çekilmiş bina resimleri (assets/buildings).
 class Sprites {
   static final Map<String, ui.Image> img = {};
+  /// Birim şeritleri (8 kare) ve takım rengi maskeleri
+  static final Map<String, ui.Image> unitImg = {};
+  static final Map<String, ui.Image> unitMask = {};
+
+  /// Birimler: 1 Blender birimi = 14.5 oyun birimi; şeritler 56 px/BU
+  static const double unitPpu = 56 / 14.5;
+
+  static const Map<UnitKind, String> unitNames = {
+    UnitKind.villager: 'villager',
+    UnitKind.spearman: 'spearman',
+    UnitKind.archer: 'archer',
+    UnitKind.priest: 'priest',
+    UnitKind.guard: 'guard',
+    UnitKind.scout: 'scout',
+    UnitKind.horseman: 'horseman',
+    UnitKind.deer: 'deer',
+    UnitKind.wolf: 'wolf',
+    UnitKind.sheep: 'sheep',
+    UnitKind.ram: 'ram',
+    UnitKind.trebuchet: 'trebuchet',
+  };
   static Future<void>? _job;
 
   /// Oyun birimi başına piksel (resimler 4.8 px/BU, modeller 1.4 kat büyük çizilir)
@@ -15,7 +36,26 @@ class Sprites {
 
   static Future<void> load() => _job ??= _load();
 
+  static Future<ui.Image?> _img(String path) async {
+    try {
+      final data = await rootBundle.load(path);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final fr = await codec.getNextFrame();
+      return fr.image;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> _load() async {
+    for (final k in unitSpriteInfo.keys) {
+      final a = await _img('assets/units/$k.webp');
+      if (a != null) unitImg[k] = a;
+      if (unitSpriteInfo[k]![4] > 0) {
+        final m = await _img('assets/units/${k}_m.webp');
+        if (m != null) unitMask[k] = m;
+      }
+    }
     for (final k in spriteInfo.keys) {
       try {
         final data = await rootBundle.load('assets/buildings/$k.webp');
@@ -29,6 +69,7 @@ class Sprites {
   }
 
   static const Map<BuildKind, String> names = {
+    BuildKind.hearth: 'hearth',
     BuildKind.hut: 'hut',
     BuildKind.storage: 'storage',
     BuildKind.tent: 'tent',

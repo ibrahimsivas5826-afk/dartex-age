@@ -22,3 +22,4 @@ flutter:
   assets:
     - assets/sounds/
     - assets/buildings/
+    - assets/units/
