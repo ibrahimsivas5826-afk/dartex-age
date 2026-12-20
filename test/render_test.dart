@@ -644,4 +644,116 @@ void main() {
       log('SAVUNMA: saldiran 4 mizrakli, savunan okcu (en fazla) $defenders / 5, hayatta kalan saldiran ${raiders.where((u) => !u.dead).length}');
     });
   });
+
+  testWidgets('hareket ve takilma', (tester) async {
+    await tester.runAsync(() async {
+      // A) kalabalık kapıdan geçiş: mancınık, koçbaşı, atlı, piyade, köylü
+      final g = Game(42, Difficulty.orta);
+      final h = hearthOf(g, Team.player);
+      final f = g.fac[Team.player]!;
+      f.wood = 99999;
+      f.stone = 99999;
+      f.age = 4;
+      const r = 220.0;
+      final cs = [
+        Offset(h.x - r, h.y - r),
+        Offset(h.x + r, h.y - r),
+        Offset(h.x + r, h.y + r * 0.7),
+        Offset(h.x - r, h.y + r * 0.7),
+      ];
+      for (var i = 0; i < 4; i++) {
+        g.placeWall(Team.player, BuildKind.palisade, cs[i].dx, cs[i].dy, cs[(i + 1) % 4].dx, cs[(i + 1) % 4].dy, []);
+      }
+      finishAll(g);
+      // üst kenarın ortasına kapı
+      Building? gw;
+      var bd = 1e9;
+      for (final e in g.ents.values) {
+        if (e is Building && e.kind == BuildKind.palisade) {
+          final d = (e.x - h.x).abs() + (e.y - (h.y - r)).abs();
+          if (d < bd) {
+            bd = d;
+            gw = e;
+          }
+        }
+      }
+      log('kapi: ${g.makeGate(Team.player, gw!)}');
+      // çit → taş duvar (tüm hat)
+      final anyPal = g.ents.values.whereType<Building>().firstWhere((e) => e.kind == BuildKind.palisade);
+      final n0 = g.palisadeLine(anyPal);
+      final st0 = f.stone;
+      log('tas duvara cevir: ${g.upgradeWall(Team.player, anyPal, all: true)} | hat $n0 parca, harcanan tas ${(st0 - f.stone).round()}, kalan cit ${g.ents.values.where((e) => e is Building && e.kind == BuildKind.palisade).length}, tas duvar ${g.ents.values.where((e) => e is Building && e.kind == BuildKind.wall).length}');
+      final gate = g.ents.values.whereType<Building>().firstWhere((e) => e.kind == BuildKind.gate);
+      log('kapi tas oldu mu: ${g.upgradeWall(Team.player, gate)} amount=${gate.amount}');
+      final crowd = <Unit>[];
+      final kinds = [UnitKind.trebuchet, UnitKind.trebuchet, UnitKind.ram, UnitKind.horseman, UnitKind.horseman, UnitKind.horseman];
+      for (var i = 0; i < 24; i++) {
+        final k = i < kinds.length ? kinds[i] : (i.isEven ? UnitKind.spearman : (i % 3 == 0 ? UnitKind.villager : UnitKind.archer));
+        crowd.add(g.addUnit(Team.player, k, h.x - 120 + (i % 6) * 40, h.y - 40 + (i ~/ 6) * 40));
+      }
+      final tx = h.x, ty = h.y - r - 260;
+      g.groupMove(crowd, tx, ty);
+      var t = 0.0;
+      while (t < 150) {
+        g.update(0.1);
+        t += 0.1;
+        if (crowd.every((u) => u.state == UState.idle)) break;
+      }
+      final out = crowd.where((u) => u.y < h.y - r - 30).length;
+      final trebOut = crowd.where((u) => u.kind == UnitKind.trebuchet && u.y < h.y - r - 30).length;
+      log('KALABALIK KAPI: disari cikan $out / ${crowd.length} (${t.toStringAsFixed(0)} sn), mancinik $trebOut / 2, kocbasi ${crowd.where((u) => u.kind == UnitKind.ram && u.y < h.y - r - 30).length} / 1');
+      revealAll(g);
+      await shot('kalabalik_kapi', g, h.x, h.y - r - 60, 1.0);
+
+      // B-C) dağlık ve nehir haritası: 20 kişilik grup karşı tarafa
+      for (final mt in [MapType.highlands, MapType.river, MapType.forest]) {
+        final gm = Game(7, Difficulty.orta, mapType: mt);
+        final ph = hearthOf(gm, Team.player);
+        final eh = hearthOf(gm, Team.enemy);
+        gm.fac[Team.player]!.age = 3;
+        final grp = <Unit>[];
+        for (var i = 0; i < 20; i++) {
+          final k = [UnitKind.spearman, UnitKind.archer, UnitKind.horseman, UnitKind.villager, UnitKind.ram][i % 5];
+          grp.add(gm.addUnit(Team.player, k, ph.x + 80 + (i % 5) * 30, ph.y - 120 - (i ~/ 5) * 30));
+        }
+        final gx = (ph.x + eh.x) / 2 + 300, gy = (ph.y + eh.y) / 2 - 300;
+        gm.groupMove(grp, gx, gy);
+        var tt = 0.0;
+        while (tt < 200) {
+          gm.update(0.1);
+          tt += 0.1;
+          if (grp.every((u) => u.state == UState.idle)) break;
+        }
+        final arrived = grp.where((u) => (u.x - gx).abs() + (u.y - gy).abs() < 200).length;
+        log('GRUP ${mt.name}: varan $arrived / 20 (${tt.toStringAsFixed(0)} sn)');
+      }
+
+      // D) ormanda odun toplayan köylüler: takılıp boşta kalan var mı?
+      final gf = Game(8, Difficulty.orta, mapType: MapType.forest);
+      final fh = hearthOf(gf, Team.player);
+      final vs = <Unit>[];
+      for (var i = 0; i < 14; i++) {
+        vs.add(gf.addUnit(Team.player, UnitKind.villager, fh.x + (i % 7) * 20, fh.y + 60 + (i ~/ 7) * 20));
+      }
+      for (final v in vs) {
+        final tree = gf.ents.values.whereType<ResNode>().where((r) => r.type == ResType.wood).reduce((a, b) =>
+            (a.x - v.x).abs() + (a.y - v.y).abs() < (b.x - v.x).abs() + (b.y - v.y).abs() ? a : b);
+        gf.orderGather(v, tree);
+      }
+      final w0 = gf.fac[Team.player]!.wood;
+      for (var i = 0; i < 10 * 240; i++) {
+        gf.update(0.1);
+      }
+      log('ORMAN TOPLAMA: 4 dk odun ${(gf.fac[Team.player]!.wood - w0).round()}, bosta kalan ${vs.where((v) => v.state == UState.idle).length} / 14');
+
+      // E) botlar geyik avlıyor mu?
+      final gh = Game(9, Difficulty.zor, mapType: MapType.plains);
+      final deer0 = gh.ents.values.where((e) => e is Unit && e.kind == UnitKind.deer).length;
+      for (var i = 0; i < 10 * 60 * 5; i++) {
+        gh.update(0.1);
+      }
+      final deer1 = gh.ents.values.where((e) => e is Unit && e.kind == UnitKind.deer).length;
+      log('GEYIK AVI: 5 dk sonra geyik $deer0 -> $deer1');
+    });
+  });
 }

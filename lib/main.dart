@@ -561,15 +561,7 @@ class _GamePageState extends State<GamePage>
     return best;
   }
 
-  void _moveGroup(List<Unit> us, Offset wp) {
-    final n = us.length;
-    final cols = max(1, sqrt(n).ceil());
-    for (var i = 0; i < n; i++) {
-      final ox = ((i % cols) - (cols - 1) / 2) * 26;
-      final oy = ((i ~/ cols) - ((n - 1) ~/ cols) / 2) * 26;
-      game.orderMove(us[i], wp.dx + ox, wp.dy + oy);
-    }
-  }
+  void _moveGroup(List<Unit> us, Offset wp) => game.groupMove(us, wp.dx, wp.dy);
 
   void _onTap(Offset sp) {
     _demolishArm = -1;
@@ -1212,7 +1204,29 @@ class _GamePageState extends State<GamePage>
             _toast('Kapı yapıldı: senin birimlerin geçer, düşman geçemez');
           }
         }));
+      } else if (b.built && b.kind == BuildKind.palisade && b.team == Team.player) {
+        final n = game.palisadeLine(b);
+        final ageOk = f.age >= 2;
+        acts.add(_act('Taş Duvar Yap', ageOk ? _costStr(stone: 6) : 'Çağ 2', ageOk && f.stone >= 6, () {
+          final e = game.upgradeWall(Team.player, b);
+          if (e != null) _toast(e);
+          setState(sel.clear);
+        }));
+        if (n > 1) {
+          acts.add(_act('Tüm Hattı Taş Yap ($n)', ageOk ? _costStr(stone: 6 * n) : 'Çağ 2', ageOk && f.stone >= 6, () {
+            final e = game.upgradeWall(Team.player, b, all: true);
+            _toast(e ?? 'Çit hattı taş duvara çevrildi');
+            setState(sel.clear);
+          }));
+        }
       } else if (b.built && b.kind == BuildKind.gate && b.team == Team.player) {
+        if (b.amount == 0 && f.age >= 2) {
+          acts.add(_act('Taş Kapı Yap', _costStr(stone: 6), f.stone >= 6, () {
+            final e = game.upgradeWall(Team.player, b);
+            if (e != null) _toast(e);
+            setState(() {});
+          }));
+        }
         acts.add(_act(b.locked ? 'Kilidi Aç' : 'Kilitle', b.locked ? '🔓' : '🔒', true, () {
           game.toggleGateLock(Team.player, b);
           setState(() {});

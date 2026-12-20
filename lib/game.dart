@@ -2069,6 +2069,75 @@ class Game {
     return null;
   }
 
+  /// Çit duvarı taş duvara çevirir (parça başına 6 taş). all: bağlı tüm çit hattı.
+  String? upgradeWall(Team t, Building w, {bool all = false}) {
+    if (w.team != t || !w.built || !(w.kind == BuildKind.palisade || (w.kind == BuildKind.gate && w.amount == 0))) {
+      return 'Sadece tahta çit taş duvara çevrilir';
+    }
+    final f = fac[t]!;
+    if (f.age < buildStats[BuildKind.wall]!.minAge) return '${ageNames[buildStats[BuildKind.wall]!.minAge]} gerekli';
+    final list = <Building>[w];
+    if (all) {
+      // bağlı çit parçalarını bul (komşu hücreler)
+      final seen = <int>{w.id};
+      var i = 0;
+      while (i < list.length) {
+        final c = list[i++];
+        for (final e in ents.values) {
+          if (e is Building && !e.dead && e.team == t && e.built && !seen.contains(e.id) &&
+              (e.kind == BuildKind.palisade || (e.kind == BuildKind.gate && e.amount == 0)) &&
+              (e.x - c.x).abs() <= wallSeg + 2 && (e.y - c.y).abs() <= wallSeg + 2) {
+            seen.add(e.id);
+            list.add(e);
+          }
+        }
+      }
+    }
+    final cost = list.length * 6;
+    if (f.stone < 6) return 'Yeterli taş yok (6 gerekli)';
+    var done = 0;
+    for (final b in list) {
+      if (f.stone < 6) break;
+      f.stone -= 6;
+      final frac = b.hp / b.maxHp;
+      if (b.kind == BuildKind.gate) {
+        b.amount = 1;
+        b.maxHp = 1100;
+      } else {
+        ents.remove(b.id);
+        final nb = addBuilding(t, BuildKind.wall, b.x, b.y, built: true);
+        nb.hp = nb.maxHp * frac;
+        continue;
+      }
+      b.hp = b.maxHp * frac;
+      done++;
+    }
+    cost;
+    done;
+    _rebuildGrids();
+    if (t == Team.player) sound('hammer', w.x, w.y);
+    return null;
+  }
+
+  /// Bağlı çit hattındaki parça sayısı (düğmede bedeli göstermek için)
+  int palisadeLine(Building w) {
+    final list = <Building>[w];
+    final seen = <int>{w.id};
+    var i = 0;
+    while (i < list.length) {
+      final c = list[i++];
+      for (final e in ents.values) {
+        if (e is Building && !e.dead && e.team == w.team && e.built && !seen.contains(e.id) &&
+            (e.kind == BuildKind.palisade || (e.kind == BuildKind.gate && e.amount == 0)) &&
+            (e.x - c.x).abs() <= wallSeg + 2 && (e.y - c.y).abs() <= wallSeg + 2) {
+          seen.add(e.id);
+          list.add(e);
+        }
+      }
+    }
+    return list.length;
+  }
+
   String? makeGate(Team t, Building w) {
     if (!w.built || w.team != t || w.kind == BuildKind.gate || !isWall(w.kind)) {
       return 'Önce duvar parçası seç';
@@ -2628,7 +2697,20 @@ class Game {
       return;
     }
     e.stuckT += 2;
-    if (e.stuckT >= 12) {
+    if (e.stuckT >= 8 && e.stuckT < 24 && e.stuckT % 4 == 0) {
+      // kalabalıkta kilitlendi: yana küçük bir adım at ve yolu yenile
+      final a = rng.nextDouble() * 2 * pi;
+      final nx = e.x + cos(a) * 10, ny = e.y + sin(a) * 10;
+      final ok = isNaval(e.kind) ? isWater(nx, ny) : !isSolid(nx, ny);
+      if (ok) {
+        e.x = nx.clamp(6.0, worldW - 6).toDouble();
+        e.y = ny.clamp(6.0, worldH - 6).toDouble();
+      }
+      e.hasWp = false;
+      e.path = const [];
+      e.pathCd = 0;
+    }
+    if (e.stuckT >= 26) {
       e.stuckT = 0;
       e.hasWp = false;
       e.path = const [];
@@ -2679,11 +2761,15 @@ class Game {
           nx = dx / d;
           ny = dy / d;
         }
-        final push = (minD - d) * 0.5 * k;
-        a.x -= nx * push;
-        a.y -= ny * push;
-        b.x += nx * push;
-        b.y += ny * push;
+        // büyük ve yürüyen birimler daha az itilir; bekleyenler yol verir
+        final ma = a.radius * a.radius * (a.moving ? 1.6 : 1.0);
+        final mb = b.radius * b.radius * (b.moving ? 1.6 : 1.0);
+        final push = (minD - d) * k;
+        final pa = push * mb / (ma + mb), pb = push * ma / (ma + mb);
+        a.x -= nx * pa;
+        a.y -= ny * pa;
+        b.x += nx * pb;
+        b.y += ny * pb;
       }
     }
   }
@@ -2848,11 +2934,108 @@ class Game {
 
   // ------------------------------------------------------------ birimler
 
+  /// Toplu hareket: düzen aralığı birim boyuna göre, kapalı yere düşen noktalar en yakın boş yere kayar.
+  void groupMove(List<Unit> us, double x, double y, {bool attack = false}) {
+    if (us.isEmpty) return;
+    final n = us.length;
+    var maxR = 0.0;
+    for (final u in us) {
+      maxR = max(maxR, u.radius);
+    }
+    final gap = max(26.0, maxR * 2 + 4);
+    final cols = max(1, sqrt(n).ceil());
+    // büyük birimler ortaya
+    final sorted = [...us]..sort((a, b) => b.radius.compareTo(a.radius));
+    final slots = <Offset2>[];
+    for (var i = 0; i < n; i++) {
+      final ox = ((i % cols) - (cols - 1) / 2) * gap;
+      final oy = ((i ~/ cols) - ((n - 1) ~/ cols) / 2) * gap;
+      slots.add(Offset2(x + ox, y + oy));
+    }
+    slots.sort((a, b) => _d(a.x, a.y, x, y).compareTo(_d(b.x, b.y, x, y)));
+    for (var i = 0; i < n; i++) {
+      final u = sorted[i];
+      final naval = isNaval(u.kind);
+      var p = slots[i];
+      bool bad(double px, double py) {
+        if (px < 10 || py < 10 || px > worldW - 10 || py > worldH - 10) return true;
+        if (naval) return !isWater(px, py);
+        if (isSolid(px, py)) return true;
+        final g = _grid[u.team];
+        if (g == null) return false;
+        final cx = (px / wallSeg).floor(), cy = (py / wallSeg).floor();
+        return cx >= 0 && cy >= 0 && cx < gridN && cy < gridN && g[cy * gridN + cx] != 0;
+      }
+      if (bad(p.x, p.y)) {
+        Offset2? best;
+        for (var r = 12.0; r <= 160 && best == null; r += 12) {
+          for (var k = 0; k < 16; k++) {
+            final a = k / 16 * 2 * pi;
+            final qx = p.x + cos(a) * r, qy = p.y + sin(a) * r;
+            if (!bad(qx, qy)) {
+              best = Offset2(qx, qy);
+              break;
+            }
+          }
+        }
+        if (best != null) p = best;
+      }
+      if (attack) {
+        orderAttackMove(u, p.x, p.y);
+      } else {
+        orderMove(u, p.x, p.y);
+      }
+    }
+  }
+
+  /// Düz çizgi boyunca yol açık mı (duvar, su, kayalık yok)?
+  bool lineFree(Team t, double x0, double y0, double x1, double y1, {bool naval = false}) {
+    final g = naval ? _navGrid : _grid[t];
+    if (g == null) return true;
+    final d = _d(x0, y0, x1, y1);
+    final n = max(1, (d / 7).ceil());
+    final sc = (x0 / wallSeg).floor(), sr = (y0 / wallSeg).floor();
+    final ec = (x1 / wallSeg).floor(), er = (y1 / wallSeg).floor();
+    for (var k = 1; k < n; k++) {
+      final x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
+      final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
+      if ((cx == sc && cy == sr) || (cx == ec && cy == er)) continue;
+      if (cx < 0 || cy < 0 || cx >= gridN || cy >= gridN) return false;
+      if (g[cy * gridN + cx] != 0) return false;
+    }
+    return true;
+  }
+
   bool _moveToward(Unit u, double tx, double ty, double dt, double stop) {
+    final naval = isNaval(u.kind);
+    if (!u.hasWp && u.pathCd <= 0 && !isAnimal(u.kind) && _pathBudget > 0) {
+      // yol kapalıysa takılmayı beklemeden hemen yol bul
+      u.pathCd = 0.7;
+      if (_d(u.x, u.y, tx, ty) > stop + 30 && !lineFree(u.team, u.x, u.y, tx, ty, naval: naval)) {
+        _pathBudget--;
+        final path = findPath(u.team, u.x, u.y, tx, ty, naval: naval);
+        if (path != null && path.isNotEmpty) {
+          u.path = path;
+          u.pathI = 0;
+          u.hasWp = true;
+          u.pathCd = 1.2;
+        }
+      }
+    }
     if (u.hasWp) {
+      // görünen sonraki noktaya atla (yolu düzleştir)
+      while (u.pathI + 1 < u.path.length) {
+        final nx = u.path[u.pathI + 1];
+        if (_d(u.x, u.y, nx.x, nx.y) < 160 && lineFree(u.team, u.x, u.y, nx.x, nx.y, naval: naval)) {
+          u.pathI++;
+        } else {
+          break;
+        }
+      }
+      final reach = max(9.0, u.radius * 0.9);
       while (u.pathI < u.path.length) {
         final p = u.path[u.pathI];
-        if (_d(u.x, u.y, p.x, p.y) < 9) {
+        if (_d(u.x, u.y, p.x, p.y) < reach) {
           u.pathI++;
           continue;
         }
@@ -3603,6 +3786,14 @@ class Game {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
+    } else if (diff != Difficulty.kolay && f.age >= 2 && f.stone >= 160 && !saving && rng.nextDouble() < 0.3) {
+      // çit halkasını taş duvara çevir
+      for (final e in ents.values) {
+        if (e is Building && !e.dead && e.team == _me && e.built && e.kind == BuildKind.palisade) {
+          upgradeWall(_me, e, all: true);
+          break;
+        }
+      }
     } else if (diff != Difficulty.kolay &&
         f.age >= 2 &&
         _botPal >= 12 &&
@@ -4297,6 +4488,33 @@ class Game {
     }
     final f = fac[_me]!;
     final first = _smart == 0 ? _pickResType(_me) : _botNeed(_botVills(), f);
+    // geyik avı: yiyecek lazımsa köye yakın geyiklere 2-4 avcı
+    if (first == ResType.food) {
+      var hunters = 0;
+      for (final e in ents.values) {
+        if (e is Unit && !e.dead && e.team == _me && e.kind == UnitKind.villager && e.state == UState.attack) {
+          final tg = ents[e.targetId];
+          if (tg is Unit && tg.kind == UnitKind.deer) hunters++;
+        }
+      }
+      if (hunters < (_smart == 2 ? 4 : (_smart == 1 ? 3 : 2))) {
+        Unit? deer;
+        var bd = 900.0;
+        for (final e in ents.values) {
+          if (e is Unit && !e.dead && e.kind == UnitKind.deer) {
+            final d = _dist(e, hearth);
+            if (d < bd) {
+              bd = d;
+              deer = e;
+            }
+          }
+        }
+        if (deer != null) {
+          orderAttack(v, deer);
+          return;
+        }
+      }
+    }
     Entity? r = _nearestResourceAt(_me, first, v.x, v.y, 3000);
     if (r == null) {
       for (final t in ResType.values) {
