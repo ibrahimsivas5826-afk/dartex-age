@@ -12,8 +12,8 @@ class Sprites {
   static final Map<String, ui.Image> unitImg = {};
   static final Map<String, ui.Image> unitMask = {};
 
-  /// Birimler: 1 Blender birimi = 14.5 oyun birimi; şeritler 56 px/BU
-  static const double unitPpu = 56 / 14.5;
+  /// Birimler: 1 Blender birimi = 17.5 oyun birimi; şeritler 56 px/BU
+  static const double unitPpu = 56 / 17.5;
 
   static const Map<UnitKind, String> unitNames = {
     UnitKind.villager: 'villager',
