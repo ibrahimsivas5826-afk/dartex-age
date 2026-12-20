@@ -168,7 +168,7 @@ void main() {
         g.update(0.05);
         t += 0.05;
       }
-      log('kilit acilinca cikis: ${v.state == UState.idle && (v.x - tx).abs() < 40 ? "BASARILI" : "BASARISIZ"}');
+      log('kilit acilinca cikis: ${v.state == UState.idle && (v.x - tx).abs() < 40 ? "BASARILI" : "BASARISIZ"} (durum ${v.state.name}, konum ${v.x.round()},${v.y.round()}, hedef ${tx.round()},${ty.round()}, yol ${v.hasWp} ${v.path.length})');
       g.orderMove(v, h.x - 60, h.y + 40);
       t = 0;
       while (t < 40 && v.state == UState.move) {

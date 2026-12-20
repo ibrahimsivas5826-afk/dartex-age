@@ -3695,6 +3695,7 @@ class Game {
 
     // ---------------- ekonomi
     _botRebalance(vills, hearth, f);
+    if (threats.isEmpty) _botHunt(vills, hearth, f);
     for (final v in vills) {
       if (v.state == UState.idle && !hearth.alarm) _botAssign(v, hearth);
     }
@@ -4181,6 +4182,49 @@ class Game {
       }
     }
     return best;
+  }
+
+  /// Köye yakın geyikleri avla: birkaç toplayıcıyı avcı yap.
+  void _botHunt(List<Unit> vills, Building hearth, Faction f) {
+    if (f.age > 2 || vills.length < 5) return;
+    final want = _smart == 2 ? 4 : (_smart == 1 ? 3 : 2);
+    var hunters = 0;
+    for (final v in vills) {
+      if (v.state == UState.attack) {
+        final tg = ents[v.targetId];
+        if (tg is Unit && tg.kind == UnitKind.deer) hunters++;
+      } else if (v.state == UState.gather || v.state == UState.returning) {
+        final tg = ents[v.targetId];
+        if (tg is ResNode && tg.carcass) hunters++;
+      }
+    }
+    if (hunters >= want) return;
+    Unit? deer;
+    var bd = 950.0;
+    for (final e in ents.values) {
+      if (e is Unit && !e.dead && e.kind == UnitKind.deer) {
+        final d = _dist(e, hearth);
+        if (d < bd) {
+          bd = d;
+          deer = e;
+        }
+      }
+    }
+    if (deer == null) return;
+    // yiyecek toplayan (tarla/meyve) ya da en yakın toplayıcı avcı olsun
+    Unit? pick;
+    var pd = 1e9;
+    for (final v in vills) {
+      if (v.state != UState.gather || v.cargo > 4) continue;
+      final tg = ents[v.targetId];
+      if (tg is ResNode && tg.carcass) continue;
+      final d = _dist(v, deer) - (v.cargoType == ResType.food ? 300 : 0);
+      if (d < pd) {
+        pd = d;
+        pick = v;
+      }
+    }
+    if (pick != null) orderAttack(pick, deer);
   }
 
   /// Toplanan kaynak oranları çağa göre; fazla stok olanın payı düşer.
