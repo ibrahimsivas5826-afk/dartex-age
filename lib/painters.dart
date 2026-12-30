@@ -507,13 +507,14 @@ class WorldPainter extends CustomPainter {
     }
 
     final farms = blds.where((b) => b.kind == BuildKind.farm).toList();
-    for (final b in farms) {
-      _drawBuilding(canvas, b);
-    }
     if (tilt) {
       // zemin bitti: dik nesneler ekran uzayında, derinliğe göre ölçekli çizilir
       canvas.restore();
       canvas.save();
+    }
+    farms.sort((a, b) => a.y.compareTo(b.y));
+    for (final b in farms) {
+      _upright(canvas, b.x, b.y, () => _drawBuilding(canvas, b));
     }
     for (final r in res) {
       if (r.type == ResType.stone || r.type == ResType.gold) {
@@ -593,11 +594,23 @@ class WorldPainter extends CustomPainter {
     if (ghost != null && ghostKind != null && isWall(ghostKind!)) {
       final st0 = wallStart ?? ghost!;
       final pts = g.wallPoints(st0.dx, st0.dy, ghost!.dx, ghost!.dy);
-      canvas.saveLayer(null, _p(const Color(0xAAFFFFFF)));
+      _ghostCells.clear();
       for (final pt in pts) {
-        _buildingArt(canvas, ghostKind!, pt.x, pt.y, Team.player, 0);
+        _ghostCells.add(_cellKey(pt.x, pt.y));
+      }
+      final order = [...pts]..sort((a, b) => a.y.compareTo(b.y));
+      if (tilt) {
+        canvas.restore();
+        canvas.save();
+      }
+      canvas.saveLayer(null, _p(const Color(0xAAFFFFFF)));
+      for (final pt in order) {
+        _upright(canvas, pt.x, pt.y,
+            () => _buildingArt(canvas, ghostKind!, pt.x, pt.y, Team.player, 0));
       }
       canvas.restore();
+      _ghostCells.clear();
+      if (tilt) _groundSpace(canvas);
       for (final pt in pts) {
         final ok = g.wallSpotOk(pt.x, pt.y) || g.wallSpotTaken(pt.x, pt.y);
         canvas.drawRect(Rect.fromCenter(center: Offset(pt.x, pt.y), width: 24, height: 24),
@@ -1320,7 +1333,88 @@ class WorldPainter extends CustomPainter {
     [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1],
   ];
 
+  /// Yerleştirilmekte olan duvar hattının hücreleri (önizlemede birleşsin)
+  final Set<int> _ghostCells = {};
+
+  static const Map<String, List<int>> _dir8 = {
+    'nw': [-1, -1], 'n': [0, -1], 'ne': [1, -1], 'w': [-1, 0],
+    'e': [1, 0], 'sw': [-1, 1], 's': [0, 1], 'se': [1, 1],
+  };
+
+  bool _wallAt(int cx, int cy, Team team) {
+    final k = cx * 100000 + cy;
+    final n = _wallMap[k];
+    return (n != null && n.team == team) || (team == Team.player && _ghostCells.contains(k));
+  }
+
+  List<String> _wallLinks(double x, double y, Team team) {
+    final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
+    final r = <String>[];
+    for (final e in _dir8.entries) {
+      final dx = e.value[0], dy = e.value[1];
+      if (!_wallAt(cx + dx, cy + dy, team)) continue;
+      // çapraz bağlantıyı, aynı köşeyi dik komşular zaten kapatıyorsa atla
+      if (dx != 0 && dy != 0 && (_wallAt(cx + dx, cy, team) || _wallAt(cx, cy + dy, team))) continue;
+      r.add(e.key);
+    }
+    return r;
+  }
+
+  /// Zemine yayılan 3B parçalar: kuş bakışında (2B) dikey uzatılır ki hücreler birleşsin.
+  void _flatScale(Canvas c, double y, void Function() draw) {
+    if (tilt) {
+      draw();
+      return;
+    }
+    c.save();
+    c.translate(0, y);
+    c.scale(1, 1 / 0.766);
+    c.translate(0, -y);
+    draw();
+    c.restore();
+  }
+
+  /// 3D parçalardan duvar: arka kollar, köşe kulesi, ön kollar.
+  bool _wallSprite(Canvas c, double x, double y, Team team, bool stone) {
+    final m = stone ? 'ws' : 'wp';
+    if (!Sprites.img.containsKey('${m}_t') || !Sprites.img.containsKey('${m}_e')) return false;
+    final links = _wallLinks(x, y, team);
+    var tower = links.length != 2;
+    var bent = false;
+    if (!tower) {
+      final a = _dir8[links[0]]!, b = _dir8[links[1]]!;
+      final dot = a[0] * b[0] + a[1] * b[1];
+      tower = dot >= 0;
+      bent = !(a[0] == -b[0] && a[1] == -b[1]);
+    }
+    _flatScale(c, y, () {
+      for (final d in links) {
+        final v = _dir8[d]!;
+        final l = Offset(v[0] * wallSeg / 2, v[1] * wallSeg / 2 * 0.766);
+        c.drawLine(Offset(x + 5, y + 3), Offset(x + 5, y + 3) + l, _stroke(const Color(0x2A000000), stone ? 15 : 7));
+      }
+      for (final d in links) {
+        if (!d.startsWith('s')) _drawKey(c, '${m}_$d', x, y, team);
+      }
+      if (tower) {
+        _drawKey(c, '${m}_t', x, y, team);
+      } else if (stone && bent) {
+        _drawKey(c, 'ws_c', x, y, team);
+      }
+      for (final d in links) {
+        if (d.startsWith('s')) _drawKey(c, stone && tower ? 'wsx_$d' : '${m}_$d', x, y, team);
+      }
+    });
+    final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
+    if (!tower && (cx + cy) % 4 == 0) {
+      // düz bölümlerde seyrek takım bayrakları
+      _flag(c, x, y - (stone ? 11 : 12), teamColor(team), 13);
+    }
+    return true;
+  }
+
   void _drawWallPiece(Canvas c, Building b) {
+    if (_wallSprite(c, b.x, b.y, b.team, b.kind == BuildKind.wall)) return;
     final cx = (b.x / wallSeg).floor(), cy = (b.y / wallSeg).floor();
     final links = <Offset>[];
     for (final d in _dirs) {
@@ -1677,8 +1771,13 @@ class WorldPainter extends CustomPainter {
   bool _drawSprite(Canvas c, BuildKind k, double x, double y, Team team) {
     final key = Sprites.keyFor(k, g.fac[team]?.age ?? 1);
     if (key == null) return false;
-    final im = Sprites.img[key]!;
-    final inf = spriteInfo[key]!;
+    return _drawKey(c, key, x, y, team, k);
+  }
+
+  bool _drawKey(Canvas c, String key, double x, double y, Team team, [BuildKind? k]) {
+    final im = Sprites.img[key];
+    final inf = spriteInfo[key];
+    if (im == null || inf == null) return false;
     const ppu = Sprites.ppu;
     final left = x - inf[2] / ppu, top = y - inf[3] / ppu;
     c.drawImageRect(im, Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
@@ -1727,9 +1826,49 @@ class WorldPainter extends CustomPainter {
     return true;
   }
 
+  /// Duvar, kapı, tarla ve liman: duruma göre seçilen 3D parçalar
+  bool _drawPart(Canvas c, BuildKind k, double x, double y, Team team, double amount) {
+    switch (k) {
+      case BuildKind.wall:
+      case BuildKind.palisade:
+        return _wallSprite(c, x, y, team, k == BuildKind.wall);
+      case BuildKind.farm:
+        final st = amount <= 0 ? 0 : (amount < 150 ? 1 : (amount < 350 ? 2 : 3));
+        if (!Sprites.img.containsKey('farm_$st')) return false;
+        _flatScale(c, y, () => _drawKey(c, 'farm_$st', x, y, team));
+        return true;
+      case BuildKind.dock:
+        final wp = g.dockWater(x, y);
+        final a = wp == null ? 0.0 : atan2(wp.y - y, wp.x - x);
+        const names = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
+        final d = names[((a / (pi / 4)).round() + 8) % 8];
+        final age = (g.fac[team]?.age ?? 1).clamp(1, 3);
+        return _drawKey(c, 'dock${d}_$age', x, y, team);
+      case BuildKind.gate:
+        var open = false;
+        for (final e in g.ents.values) {
+          if (e is Unit && e.team == team && !e.dead && (e.x - x).abs() + (e.y - y).abs() < 60) {
+            open = true;
+            break;
+          }
+        }
+        final cell = _wallMap[_cellKey(x, y)];
+        if (cell != null && cell.locked) open = false;
+        final l = _wallLinks(x, y, team);
+        final vert = (l.contains('n') || l.contains('s')) && !l.contains('e') && !l.contains('w');
+        final key = 'gate${amount >= 1 ? 's' : 'p'}${vert ? 'v' : 'h'}${open ? 'o' : 'c'}';
+        if (!Sprites.img.containsKey(key)) return false;
+        _flatScale(c, y, () => _drawKey(c, key, x, y, team));
+        return true;
+      default:
+        return false;
+    }
+  }
+
   void _buildingArt(
       Canvas c, BuildKind k, double x, double y, Team team, double amount) {
     if (_drawSprite(c, k, x, y, team)) return;
+    if (_drawPart(c, k, x, y, team, amount)) return;
     final col = teamColor(team);
     final age = (g.fac[team]?.age ?? 1).clamp(1, 3);
     final lit = g.night > 0.2;
@@ -2487,6 +2626,52 @@ class WorldPainter extends CustomPainter {
     Color(0xFF8A5A2B),
   ];
 
+  /// Gemilerin baktığı yön (kare no, aynalı mı) ve son konumu
+  static final Map<int, List<double>> _shipDir = {};
+
+  bool _shipSprite(Canvas c, Unit u, double bobY) {
+    final name = u.kind == UnitKind.warShip ? 'warship' : 'fishship';
+    final im = Sprites.unitImg[name];
+    final inf = unitSpriteInfo[name];
+    if (im == null || inf == null) return false;
+    if (_shipDir.length > 400) _shipDir.clear();
+    final st = _shipDir.putIfAbsent(u.id, () => [u.x, u.y, 0, u.face < 0 ? 1 : 0]);
+    final dx = u.x - st[0], dy = u.y - st[1];
+    if (dx * dx + dy * dy > 4) {
+      // birkaç adımda bir yön güncellenir: titreme olmaz
+      final deg = atan2(dy, dx.abs()) * 180 / pi;
+      st[2] = deg > 67 ? 2 : (deg > 22 ? 1 : (deg > -22 ? 0 : (deg > -67 ? 3 : 4)));
+      st[3] = dx < 0 ? 1 : 0;
+      st[0] = u.x;
+      st[1] = u.y;
+    }
+    const ppu = Sprites.unitPpu;
+    final w = inf[0], h = inf[1];
+    final src = Rect.fromLTWH(st[2] * w, 0, w, h);
+    final dst = Rect.fromLTWH(u.x - inf[2] / ppu, u.y + bobY - inf[3] / ppu, w / ppu, h / ppu);
+    c.save();
+    if (st[3] > 0) {
+      c.translate(u.x, 0);
+      c.scale(-1, 1);
+      c.translate(-u.x, 0);
+    }
+    final pnt = Paint()..filterQuality = FilterQuality.medium;
+    if (u.hitT > 0) pnt.colorFilter = const ColorFilter.mode(Color(0x55FF3B30), BlendMode.srcATop);
+    c.drawImageRect(im, src, dst, pnt);
+    final mk = Sprites.unitMask[name];
+    if (mk != null) {
+      c.drawImageRect(
+          mk,
+          src,
+          dst,
+          Paint()
+            ..filterQuality = FilterQuality.medium
+            ..colorFilter = ColorFilter.mode(teamColor(u.team), BlendMode.modulate));
+    }
+    c.restore();
+    return true;
+  }
+
   void _drawShip(Canvas c, Unit u) {
     final x = u.x, y = u.y;
     final col = teamColor(u.team);
@@ -2507,6 +2692,10 @@ class WorldPainter extends CustomPainter {
             false,
             _stroke(Color.fromARGB(((1 - ph) * 170).round(), 235, 248, 255), 1.4));
       }
+    }
+    if (_shipSprite(c, u, bobY)) {
+      if (u.hp < u.maxHp) _bar(c, x, y - (war ? 50 : 38), 26, u.hp / u.maxHp, const Color(0xFF66BB6A));
+      return;
     }
     c.drawOval(Rect.fromCenter(center: Offset(x, y + 7), width: war ? 46 : 36, height: 10), _p(const Color(0x40102030)));
     c.save();

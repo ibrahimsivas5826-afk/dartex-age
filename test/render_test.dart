@@ -112,6 +112,8 @@ void main() {
       g.update(0.05);
       await shot('duvar_halka', g, h.x + 40, h.y - 40, 1.0);
       await shot('duvar_yakin', g, h.x + r, h.y - 20, 1.8);
+      await shot('duvar_halka_3b', g, h.x + 40, h.y, 1.0, tilt: true);
+      await shot('duvar_yakin_3b', g, h.x + r, h.y - 20, 1.8, tilt: true);
 
       // ---------------- davranış 1: içerideki köylü dışarı çıkabiliyor mu?
       final v = g.ents.values
@@ -988,6 +990,50 @@ void main() {
         g.orderAttack(m, t2);
         run(g, 1.2);
         await shot('ikna', g, h.x, h.y + 180, 2.2, tilt: true);
+      }
+      // 7b) çit halkası, dikey/yatay kapı, tarla evreleri, liman yönleri, gemi yönleri
+      {
+        final g = Game(42, Difficulty.orta, mapType: MapType.sea);
+        noBots(g);
+        g.fac[Team.player]!..wood = 99999..stone = 99999..age = 3;
+        revealAll(g);
+        final h = hearthOf(g, Team.player);
+        g.ents.removeWhere((k, e) => e is ResNode && (e.x - h.x).abs() < 420 && (e.y - h.y).abs() < 320);
+        for (final (m, ox) in [(BuildKind.palisade, -190.0), (BuildKind.wall, 80.0)]) {
+          final x0 = h.x + ox, y0 = h.y + 70;
+          g.placeWall(Team.player, m, x0, y0, x0 + 144, y0, []);
+          g.placeWall(Team.player, m, x0 + 144, y0, x0 + 144, y0 + 96, []);
+          g.placeWall(Team.player, m, x0, y0, x0, y0 + 96, []);
+          g.placeWall(Team.player, m, x0, y0 + 96, x0 + 48, y0 + 144, []);
+          finishAll(g);
+          for (final (gx, gy) in [(x0 + 72, y0), (x0 + 144, y0 + 48)]) {
+            final w = g.ents.values.whereType<Building>().where((b) => isWall(b.kind)).reduce((a, b) =>
+                (a.x - gx).abs() + (a.y - gy).abs() < (b.x - gx).abs() + (b.y - gy).abs() ? a : b);
+            g.makeGate(Team.player, w);
+          }
+        }
+        finishAll(g);
+        for (var i = 0; i < 4; i++) {
+          g.addBuilding(Team.player, BuildKind.farm, h.x - 170 + i * 70, h.y - 110, built: true).amount = [0.0, 100.0, 250.0, 600.0][i];
+        }
+        await shot('duvar_tarla_3b', g, h.x, h.y + 40, 1.7, tilt: true);
+        await shot('duvar_tarla_2b', g, h.x, h.y + 40, 1.7);
+        final sea = <Unit>[];
+        final cx = worldW / 2, cy = worldH / 2;
+        for (var i = 0; i < 16; i++) {
+          final a = i % 8 * pi / 4;
+          final u = g.addUnit(i < 8 ? Team.player : Team.enemy, i < 8 ? UnitKind.warShip : UnitKind.fishShip,
+              cx + cos(a) * (i < 8 ? 60 : 130), cy + sin(a) * (i < 8 ? 60 : 130))
+            ..stance = 3;
+          sea.add(u);
+        }
+        await shot('gemi_yon0', g, cx, cy, 1.6, tilt: true);
+        for (var i = 0; i < 16; i++) {
+          final a = i % 8 * pi / 4;
+          sea[i].x += cos(a) * 12;
+          sea[i].y += sin(a) * 12;
+        }
+        await shot('gemi_yon', g, cx, cy, 1.6, tilt: true);
       }
       // 8) botlar yeni şeyleri kullanıyor mu
       for (final d in Difficulty.values) {

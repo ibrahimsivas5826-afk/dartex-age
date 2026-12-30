@@ -542,7 +542,126 @@ def u_hammerer(root, f):
     return r
 
 
+
+def hull(root, L, W, H, m, rim):
+    """Ucu sivri tekne gövdesi (+X ön), alt kenarı su çizgisinde."""
+    import bmesh
+    N = 12
+    bm = bmesh.new()
+    rings = []
+    for i in range(N + 1):
+        t = i / N
+        x = -L / 2 + t * L
+        w = W / 2 * (0.62 + 0.38 * math.sin(min(1, t / 0.45) * math.pi / 2)) if t < 0.45 else W / 2 * math.cos((t - 0.45) / 0.55 * math.pi / 2) ** 0.75
+        w = max(w, 0.02)
+        z = H * (1 + 0.55 * abs(t - 0.42) ** 1.7 * 3.2)
+        rings.append([bm.verts.new(p) for p in ((x, -w * 0.72, 0), (x + 0.02, -w, z), (x + 0.02, w, z), (x, w * 0.72, 0))])
+    for a, b in zip(rings, rings[1:]):
+        bm.faces.new((a[0], b[0], b[1], a[1]))
+        bm.faces.new((a[2], b[2], b[3], a[3]))
+        # güverte biraz aşağıda
+        q = [bm.verts.new((v.co.x, v.co.y * 0.9, v.co.z - H * 0.35)) for v in (a[1], b[1], b[2], a[2])]
+        bm.faces.new(q)
+    bm.faces.new((rings[0][0], rings[0][1], rings[0][2], rings[0][3]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = b3._obj_from_bm(bm, 'hull', m)
+    sol = o.modifiers.new('s', 'SOLIDIFY')
+    sol.thickness = 0.07
+    bpy.context.view_layer.update()
+    attach(o, root)
+    # küpeşte
+    for i, (a, b) in enumerate(zip(range(N), range(1, N + 1))):
+        for sy in (-1, 1):
+            def P(k):
+                t = k / N
+                w = W / 2 * (0.62 + 0.38 * math.sin(min(1, t / 0.45) * math.pi / 2)) if t < 0.45 else W / 2 * math.cos((t - 0.45) / 0.55 * math.pi / 2) ** 0.75
+                return Vector((-L / 2 + t * L, sy * max(w, 0.02), H * (1 + 0.55 * abs(t - 0.42) ** 1.7 * 3.2)))
+            p, q = P(a), P(b)
+            beam(root, p, q, 0.05, rim)
+
+
+def beam(root, p, q, r, m):
+    d = q - p
+    bpy.context.view_layer.update()
+    o = b3.cyl(0, 0, 0, r, d.length + r, m, n=6, rot=(0, 0, 0))
+    o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
+    o.location = (p + q) / 2
+    bpy.context.view_layer.update()
+    attach(o, root)
+
+
+def sail(root, x, z0, z1, w, bulge, stripes, yaw=20):
+    """Rüzgârla şişmiş kare yelken; dikey takım renkli şeritler."""
+    import bmesh
+    cloth = b3.mat('sail', (0.95, 0.90, 0.78), 0.9, 'plain', 3, (0.86, 0.79, 0.64))
+    nx, nz = 10, 8
+    for k in range(nx):
+        bm = bmesh.new()
+        vs = []
+        for i in (k, k + 1):
+            for j in range(nz + 1):
+                a, b = i / nx, j / nz
+                y = (a - 0.5) * w * (1 - 0.08 * b)
+                vs.append(bm.verts.new((bulge * math.sin(a * math.pi) ** 0.6 * math.sin((0.12 + 0.8 * (1 - b)) * math.pi) if 0 < a < 1 else 0, y, z0 + (z1 - z0) * b)))
+        for j in range(nz):
+            bm.faces.new((vs[j], vs[j + 1], vs[nz + 2 + j], vs[nz + 1 + j]))
+        o = b3._obj_from_bm(bm, 'sail', TEAM if k in stripes else cloth)
+        for p in o.data.polygons:
+            p.use_smooth = True
+        o.rotation_euler.z = math.radians(yaw)
+        o.location.x = x
+        bpy.context.view_layer.update()
+        attach(o, root)
+    r = math.radians(yaw)
+    v = Vector((-math.sin(r), math.cos(r), 0)) * (w / 2 + 0.08)
+    c = Vector((x, 0, z1))
+    beam(root, c - v, c + v, 0.04, M['dark'])
+
+
+def u_warship(root, f):
+    hull(root, 3.3, 1.05, 0.42, M['wood'], M['dark'])
+    part(b3.cyl, root, 0.05, 0, 0.15, 0.065, 2.35, M['dark'], n=8)
+    sail(root, 0.12, 0.85, 2.25, 1.75, 0.38, (0, 1, 4, 5, 8, 9))
+    part(b3.box, root, 0.05, 0, 2.4, 0.3, 0.02, 0.2, TEAM)
+    for i in range(5):
+        x = -1.05 + i * 0.42
+        for sy in (-1, 1):
+            o = part(b3.cyl, root, x, sy * 0.53, 0.42, 0.17, 0.06, TEAM, n=14, rot=(math.radians(90), 0, 0))
+            part(b3.sphere, root, x, sy * 0.57, 0.42, 0.055, M['gold'])
+            beam(root, Vector((x + 0.2, sy * 0.45, 0.4)), Vector((x + 0.02, sy * 1.05, 0.03)), 0.025, M['logs'])
+    # pruva başı ve kıç kulesi
+    beam(root, Vector((1.5, 0, 0.6)), Vector((1.85, 0, 1.15)), 0.08, M['dark'])
+    part(b3.sphere, root, 1.9, 0, 1.22, 0.13, M['gold'])
+    part(b3.box, root, -1.3, 0, 0.45, 0.5, 0.7, 0.35, M['logs'])
+    part(b3.crenels, root, -1.3, 0, 0.8, 0.5, 0.7, M['wood'], 0.12, 0.13) if False else None
+    part(b3.box, root, -1.3, 0, 0.8, 0.56, 0.76, 0.06, M['dark'])
+    part(b3.cyl, root, -1.3, 0, 0.86, 0.09, 0.42, TEAM, n=8)
+    part(b3.sphere, root, -1.3, 0, 1.36, 0.1, b3.mat('skin', (0.86, 0.66, 0.50), 0.7))
+
+
+def u_fishship(root, f):
+    hull(root, 2.35, 0.95, 0.34, M['logs'], M['wood'])
+    part(b3.cyl, root, 0.25, 0, 0.1, 0.05, 1.75, M['dark'], n=8)
+    sail(root, 0.3, 0.75, 1.75, 1.15, 0.26, (4, 5))
+    part(b3.box, root, 0.25, 0, 1.82, 0.22, 0.02, 0.15, TEAM)
+    # ağ sepeti, balıklar ve balıkçı
+    part(b3.cyl, root, -0.35, 0.1, 0.2, 0.22, 0.24, M['hay'], n=12)
+    fish = b3.mat('fish', (0.55, 0.70, 0.80), 0.4)
+    for i in range(4):
+        part(b3.sphere, root, -0.42 + i * 0.05, 0.02 + (i % 2) * 0.14, 0.46, 0.08, fish)
+    part(b3.cyl, root, -0.8, 0, 0.2, 0.12, 0.5, TEAM, n=10, r2=0.09)
+    part(b3.sphere, root, -0.8, 0, 0.82, 0.12, b3.mat('skin', (0.86, 0.66, 0.50), 0.7))
+    part(b3.cyl, root, -0.8, 0, 0.88, 0.2, 0.04, M['hay'], n=12)
+    beam(root, Vector((-0.75, -0.15, 0.55)), Vector((-0.45, -0.85, 1.15)), 0.02, M['dark'])
+
+
+SHIPS = ('warship', 'fishship')
+# gemi kareleri yöndür: sağ, sağ-aşağı, aşağı, sağ-yukarı, yukarı (sol yönler aynalanır)
+SHIP_YAW = [-12, -45, -90, 42, 90]
+
 UNITS = {
+    'warship': u_warship,
+    'fishship': u_fishship,
     'swordsman': u_swordsman,
     'skirmisher': u_skirmisher,
     'mangonel': u_mangonel,
@@ -582,7 +701,7 @@ def build(name, f):
     root = empty('root', (0, 0, 0))
     UNITS[name](root, f)
     # modeli düz kurduktan sonra döndür (tüm parçalar köke bağlı)
-    root.rotation_euler.z = YAW
+    root.rotation_euler.z = math.radians(SHIP_YAW[f]) if name in SHIPS else YAW
     if name in ('villager', 'spearman', 'archer', 'priest', 'guard'):
         if 1 <= f <= 4:
             root.location.z = 0.03 * abs(math.sin((f - 1) / 4 * 2 * math.pi))
@@ -669,6 +788,7 @@ if __name__ == '__main__':
     for name in UNITS:
         if ONLY and name not in ONLY:
             continue
+        NFR = len(SHIP_YAW) if name in SHIPS else 8
         # tüm kareleri kapsayan ortak çerçeve
         bx = [1e9, -1e9, 1e9, -1e9]
         for f in range(NFR):

@@ -688,6 +688,205 @@ BUILDINGS = {
 }
 
 
+
+# ---------------------------------------------------------------- duvar parçaları
+CELL = 24 / 14.0        # oyundaki duvar hücresi (24 birim), 1 BU = 14 oyun birimi
+DIRS8 = {'e': 0, 'ne': 45, 'n': 90, 'nw': 135, 'w': 180, 'sw': 225, 's': 270, 'se': 315}
+NOSHADOW = set()
+TH, WH = 0.86, 1.0      # taş duvar kalınlığı, yüksekliği
+
+
+def turned(objs, deg):
+    for o in objs:
+        o.rotation_euler.z += math.radians(deg)
+        c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        x, y = o.location.x, o.location.y
+        o.location.x, o.location.y = x * c - y * s_, x * s_ + y * c
+
+
+def w_arm(d, stone, x0=0.0):
+    """Merkezden komşu hücrenin sınırına uzanan kol."""
+    diag = len(d) == 2
+    L = CELL / 2 * (math.sqrt(2) if diag else 1)
+    x1 = L + 0.01
+    ob = []
+    if stone:
+        ob.append(box((x0 + x1) / 2, 0, 0, x1 - x0, TH, WH, MAT['stone']))
+        ob.append(box((x0 + x1) / 2, 0, WH - 0.09, x1 - x0, TH + 0.1, 0.1, MAT['stone2']))
+        ob.append(box((x0 + x1) / 2, 0, WH, x1 - x0, TH - 0.36, 0.03, MAT['sand']))
+        n = 3 if diag else 2
+        for i in range(n):
+            px = (i + 0.5) * L / n
+            if px < x0 + 0.1:
+                continue
+            for sy in (-1, 1):
+                ob.append(box(px, sy * (TH / 2 - 0.07), WH, 0.24, 0.18, 0.24, MAT['stone']))
+    else:
+        n = 4 if diag else 3
+        for i in range(n):
+            px = (i + 0.5) * L / n
+            h = 1.15 + 0.12 * ((i * 7 + 3) % 3)
+            ob.append(cyl(px, 0, 0, 0.135, h, MAT['wood'], n=8))
+            ob.append(cyl(px, 0, h, 0.135, 0.24, MAT['hay'], n=8, r2=0.01))
+        for z in (0.35, 0.85):
+            ob.append(box(x1 / 2, -0.13, z, x1, 0.07, 0.09, MAT['dark']))
+            ob.append(box(x1 / 2, 0.13, z, x1, 0.07, 0.09, MAT['dark']))
+    turned(ob, DIRS8[d])
+
+
+def w_center():
+    cyl(0, 0, 0, TH / 2, WH, MAT['stone'], n=20)
+    cyl(0, 0, WH - 0.09, TH / 2 + 0.05, 0.1, MAT['stone2'], n=20)
+    cyl(0, 0, WH, TH / 2 - 0.18, 0.03, MAT['sand'], n=20)
+
+
+def w_tower():
+    cyl(0, 0, 0, 0.72, 0.25, MAT['stone2'], n=10)
+    cyl(0, 0, 0, 0.64, 1.75, MAT['stone'], n=10)
+    cyl(0, 0, 1.7, 0.74, 0.16, MAT['stone2'], n=10)
+    for i in range(8):
+        a = i * math.pi / 4
+        o = box(0.6, 0, 1.86, 0.2, 0.3, 0.27, MAT['stone'])
+        turned([o], math.degrees(a))
+    box(0, -0.62, 0.95, 0.09, 0.06, 0.4, MAT['window'])
+    flag(0.0, 0, 1.8, 1.0)
+
+
+def w_post():
+    cyl(0, 0, 0, 0.21, 1.55, MAT['logs'], n=10)
+    cyl(0, 0, 1.55, 0.23, 0.3, MAT['thatch'], n=10, r2=0.02)
+    flag(0.12, 0, 1.4, 0.95)
+
+
+def w_gate(stone, vert, opened):
+    ob0 = set(bpy.context.scene.objects)
+    hw = CELL / 2
+    if stone:
+        for sx in (-1, 1):
+            box(sx * (hw - 0.2), 0, 0, 0.42, 1.05, 1.9, MAT['stone'])
+            box(sx * (hw - 0.2), 0, 1.85, 0.52, 1.15, 0.12, MAT['stone2'])
+            for sy in (-1, 0, 1):
+                box(sx * (hw - 0.2), sy * 0.44, 1.97, 0.4, 0.2, 0.22, MAT['stone'])
+        box(0, 0, 1.4, CELL - 0.7, 0.9, 0.38, MAT['stone'])
+        for i in (-1, 1):
+            for sy in (-1, 1):
+                box(i * 0.24, sy * 0.38, 1.78, 0.22, 0.14, 0.2, MAT['stone'])
+    else:
+        for sx in (-1, 1):
+            cyl(sx * (hw - 0.17), 0, 0, 0.17, 2.0, MAT['logs'], n=10)
+            cyl(sx * (hw - 0.17), 0, 2.0, 0.19, 0.25, MAT['thatch'], n=10, r2=0.02)
+        box(0, 0, 1.5, CELL - 0.2, 0.2, 0.2, MAT['dark'])
+        prism(0, 0, 1.7, CELL - 0.5, 0.4, 0.3, MAT['thatch'], 'x', over=0.1)
+    # kapı kanatları (merkezden açılır)
+    dw = hw - 0.36
+    for sx in (-1, 1):
+        H = 1.38
+        if opened:
+            box(sx * (dw - 0.02), 0.38, 0.02, 0.08, dw, H, MAT['wood'])
+        else:
+            box(sx * dw / 2, -0.12, 0.02, dw - 0.02, 0.1, H, MAT['wood'])
+            for z in (0.3, 0.95):
+                box(sx * dw / 2, -0.19, z, dw - 0.04, 0.04, 0.09, MAT['iron'])
+    ob = [o for o in bpy.context.scene.objects if o not in ob0]
+    if vert:
+        turned(ob, 90)
+    flag(0, hw - 0.2 if vert else 0, 1.9, 0.9) if vert else flag(hw - 0.2, 0, 1.9, 0.9)
+
+
+def b_farm(stage):
+    soil = mat('soil', (0.36, 0.22, 0.12), 0.95, 'plain', 5, (0.26, 0.15, 0.08))
+    ridge = mat('ridge', (0.46, 0.30, 0.17), 0.95, 'plain', 8, (0.34, 0.21, 0.11))
+    grn = mat('sprout', (0.35, 0.58, 0.18), 0.9, 'plain', 5, (0.22, 0.42, 0.10))
+    gold = mat('wheat', (0.93, 0.74, 0.25), 0.9, 'plain', 5, (0.74, 0.52, 0.14))
+    S = 3.5
+    box(0, 0, 0, S, S, 0.06, soil)
+    rows = 7
+    for r in range(rows):
+        y = -S / 2 + 0.3 + r * (S - 0.6) / (rows - 1)
+        cyl(0, y, 0.05, 0.12, (S - 0.24) / 1.35, ridge, n=8, rot=(0, math.radians(90), 0))
+        if stage == 0:
+            continue
+        for i in range(15):
+            x = -S / 2 + 0.28 + i * (S - 0.56) / 14 + random.uniform(-0.05, 0.05)
+            yy = y + random.uniform(-0.05, 0.05)
+            if stage == 1:
+                cyl(x, yy, 0.12, 0.09, 0.2, grn, n=5, r2=0.01)
+            elif stage == 2:
+                cyl(x, yy, 0.1, 0.05, 0.34, grn, n=5, r2=0.11)
+            else:
+                h = random.uniform(0.3, 0.42)
+                cyl(x, yy, 0.1, 0.05, h, gold, n=5, r2=0.12)
+                cyl(x, yy, 0.1 + h, 0.12, 0.13, gold, n=5, r2=0.02)
+    e = S / 2 + 0.06
+    for i in range(5):
+        t = -e + i * 2 * e / 4
+        for px, py in ((t, e), (-e, t), (e, t)):
+            cyl(px, py, 0, 0.055, 0.5, MAT['dark'], n=6)
+    box(0, e, 0.33, 2 * e, 0.05, 0.07, MAT['logs'])
+    for sx in (-e, e):
+        box(sx, 0, 0.33, 0.05, 2 * e, 0.07, MAT['logs'])
+    # korkuluk
+    cyl(1.0, 0.7, 0, 0.05, 1.15, MAT['dark'], n=6)
+    box(1.0, 0.7, 0.78, 0.75, 0.07, 0.07, MAT['dark'])
+    box(1.0, 0.7, 0.5, 0.32, 0.2, 0.42, MAT['red'])
+    sphere(1.0, 0.7, 1.12, 0.15, MAT['canvas'])
+    cyl(1.0, 0.7, 1.2, 0.26, 0.05, MAT['thatch'], n=10)
+    cyl(1.0, 0.7, 1.22, 0.14, 0.18, MAT['thatch'], n=10, r2=0.06)
+    flag(-e, -e, 0, 1.1)
+
+
+def b_dock(d, age):
+    # iskele
+    L0, L1 = 0.8, 3.55
+    ob = [box((L0 + L1) / 2, 0, 0.16, L1 - L0, 1.05, 0.1, MAT['wood'])]
+    for i in range(4):
+        for sy in (-0.5, 0.5):
+            ob.append(cyl(L0 + 0.35 + i * 0.75, sy, 0, 0.085, 0.52, MAT['logs'], n=8))
+    ob.append(cyl(L1 - 0.3, 0.3, 0.26, 0.17, 0.36, MAT['wood'], n=10))
+    ob.append(box(L1 - 0.75, 0.28, 0.26, 0.34, 0.34, 0.3, MAT['logs']))
+    ob.append(box(L1 - 0.2, -0.35, 0.26, 0.08, 0.08, 0.85, MAT['dark']))
+    ob.append(sphere(L1 - 0.2, -0.35, 1.15, 0.12, MAT['fire']))
+    turned(ob, DIRS8[d])
+    # depo
+    a = math.radians(DIRS8[d])
+    hx, hy = -0.35 * math.cos(a), -0.35 * math.sin(a)
+    walls(age, hx, hy, 1.9, 1.45, 1.05)
+    prism(hx, hy, 1.05, 1.9, 1.45, 0.85, roofmat(age), 'x', over=0.18)
+    door(hx, hy - 0.73, 0.03, 0.62, 0.8, MAT['door'])
+    # vinç
+    cx, cy = hx - 1.25, hy + 0.1
+    cyl(cx, cy, 0, 0.08, 1.7, MAT['dark'], n=8)
+    box(cx + 0.02, cy - 0.35, 1.6, 0.09, 1.0, 0.09, MAT['dark'])
+    cyl(cx + 0.02, cy - 0.8, 0.75, 0.015, 0.85, MAT['canvas'], n=5)
+    box(cx + 0.02, cy - 0.8, 0.5, 0.28, 0.28, 0.26, MAT['wood'])
+    barrel(hx + 0.75, hy - 0.98, 0, 0.15)
+    flag(hx + 1.05, hy + 0.55, 0, 2.5)
+
+
+EXTRA = {}
+for _d in DIRS8:
+    for _s in (True, False):
+        EXTRA[f"w{'s' if _s else 'p'}_{_d}"] = (lambda d=_d, s=_s: w_arm(d, s))
+        NOSHADOW.add(f"w{'s' if _s else 'p'}_{_d}")
+    EXTRA[f'dock{_d}_1'] = (lambda d=_d: b_dock(d, 1))
+    EXTRA[f'dock{_d}_2'] = (lambda d=_d: b_dock(d, 2))
+    EXTRA[f'dock{_d}_3'] = (lambda d=_d: b_dock(d, 3))
+for _d in ('sw', 's', 'se'):
+    EXTRA[f'wsx_{_d}'] = (lambda d=_d: w_arm(d, True, 0.62))
+    NOSHADOW.add(f'wsx_{_d}')
+EXTRA['ws_c'] = w_center
+NOSHADOW.add('ws_c')
+EXTRA['ws_t'] = w_tower
+EXTRA['wp_t'] = w_post
+for _s in (True, False):
+    for _v in (True, False):
+        for _o in (True, False):
+            EXTRA[f"gate{'s' if _s else 'p'}{'v' if _v else 'h'}{'o' if _o else 'c'}"] = (
+                lambda s=_s, v=_v, o=_o: w_gate(s, v, o))
+for _i in range(4):
+    EXTRA[f'farm_{_i}'] = (lambda i=_i: b_farm(i))
+
+
 def setup_camera_and_fit(margin=0.25):
     """Tüm nesneleri ve gölgelerini kapsayan ortografik kamera; anchor (0,0,0)."""
     sc = bpy.context.scene
@@ -759,13 +958,13 @@ def _soften_shadow(full_path, obj_path, k=0.5):
     os.remove(obj_path)
 
 
-def render_one(name, fn, age):
+def render_one(name, fn, age, key=None):
     global MAT
     reset()
     _mats.clear()
     MAT = M()
     random.seed(1)
-    fn(age)
+    fn() if key else fn(age)
     # yükseklikleri biraz abart: eğik kamerada ön yüzler daha iyi görünsün
     for o in bpy.context.scene.objects:
         if o.name in ('ground', 'sun'):
@@ -775,17 +974,20 @@ def render_one(name, fn, age):
     bpy.context.view_layer.update()
     px = setup_camera_and_fit()
     sc = bpy.context.scene
-    out = os.path.join(OUT, f'{name}_{age}.png')
+    out = os.path.join(OUT, f'{key or name + "_" + str(age)}.png')
     # 1) gölgeli çekim, 2) sadece nesne (gölgesiz) → gölgeyi yarı saydam yap
     sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
     g = sc.objects['ground']
+    if key in NOSHADOW:
+        g.hide_render = True
+    bpy.ops.render.render(write_still=True)
     g.hide_render = True
     obj_out = out.replace('.png', '_obj.png')
     sc.render.filepath = obj_out
-    bpy.ops.render.render(write_still=True)
+    if key not in NOSHADOW:
+        bpy.ops.render.render(write_still=True)
+        _soften_shadow(out, obj_out)
     g.hide_render = False
-    _soften_shadow(out, obj_out)
     info = {
         'w': sc.render.resolution_x,
         'h': sc.render.resolution_y,
@@ -812,5 +1014,10 @@ if __name__ == '__main__':
         for age in ages:
             manifest[f'{name}_{age}'] = render_one(name, fn, age)
             print('OK', name, age, manifest[f'{name}_{age}'])
+    for key, fn in EXTRA.items():
+        if ONLY and not any(key.startswith(p) for p in ONLY):
+            continue
+        manifest[key] = render_one(key, fn, 0, key=key)
+        print('OK', key, manifest[key], flush=True)
     manifest['_ppu'] = PX_PER_BU / 10.0   # oyun birimi başına piksel
     json.dump(manifest, open(man_path, 'w'), indent=1)
