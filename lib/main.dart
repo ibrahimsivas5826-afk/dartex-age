@@ -14,6 +14,8 @@ import 'painters.dart';
 import 'setup.dart';
 import 'sound.dart';
 
+/// Görünen sürüm: 1.3.<derleme no>
+const versionBase = '1.3';
 const int buildNo = int.fromEnvironment('BUILD', defaultValue: 0);
 const String apkUrl =
     'https://github.com/ibrahimsivas5826-afk/dartex-age/releases/latest/download/dartex-age.apk';
@@ -261,17 +263,17 @@ class _MenuPageState extends State<MenuPage> {
                           borderRadius: BorderRadius.circular(10),
                           onTap: () => launchUrl(Uri.parse(apkUrl),
                               mode: LaunchMode.externalApplication),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            child: Text('🎉 Yeni sürüm var! İndirmek için dokun',
-                                style: TextStyle(fontSize: 15, color: Colors.white)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            child: Text('🎉 Yeni sürüm var: $versionBase.$_remote · İndirmek için dokun',
+                                style: const TextStyle(fontSize: 15, color: Colors.white)),
                           ),
                         ),
                       ),
                     ),
                   const SizedBox(height: 8),
-                  Text(buildNo > 0 ? 'Sürüm $buildNo' : '',
-                      style: const TextStyle(fontSize: 11, color: Colors.white38)),
+                  Text(buildNo > 0 ? 'Sürüm $versionBase.$buildNo' : '',
+                      style: const TextStyle(fontSize: 13, color: Colors.white60)),
                 ],
               ),
             ),

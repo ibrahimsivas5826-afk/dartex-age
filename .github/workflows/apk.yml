@@ -50,7 +50,7 @@ jobs:
           mkdir -p ~/.android
           echo "$KS" | base64 -d > ~/.android/debug.keystore
 
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=0.3.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }}
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.3.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -63,4 +63,4 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk dartex-age.apk
           gh release delete son-surum -y --cleanup-tag || true
-          gh release create son-surum dartex-age.apk --title "Dartex Age - son sürüm" --notes "Otomatik derlenen son APK. surum:${{ github.run_number }}" --latest
+          gh release create son-surum dartex-age.apk --title "Dartex Age 1.3.${{ github.run_number }}" --notes "Dartex Age 1.3.${{ github.run_number }} - otomatik derlenen son APK. surum:${{ github.run_number }}" --latest
