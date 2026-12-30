@@ -2052,7 +2052,7 @@ class Game {
       }
       u.targetId = t.id;
     }
-    if (_moveToward(u, t.x, t.y, dt, t.radius + u.radius + 4)) {
+    if (_moveToward(u, t!.x, t.y, dt, t.radius + u.radius + 4)) {
       u.relic = false;
       (t as Building).relics++;
       u.state = UState.idle;
