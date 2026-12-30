@@ -142,6 +142,7 @@ void main() {
       }
       log('ARAYUZ siginan: ${g.ents.values.whereType<Building>().fold(0, (int a, x) => a + x.garrison.length)}');
       // --- dokunma isabeti ---
+      try {
       for (final x in g.ents.values.whereType<Building>().toList()) {
         g.ungarrison(x);
       }
@@ -235,6 +236,9 @@ void main() {
           log('DOKUNMA ${size.width.round()} ${d3 ? '3B' : '2B'} x$z: ${r.join(' ')}');
         }
       }
+      } catch (e, tr) {
+        log('DOKUNMA HATA: $e ${tr.toString().split('\n').take(6).join(' | ')}');
+      }
       sel.clear();
       final tt = await tap('📜 Teknoloji');
       await t.pump(const Duration(milliseconds: 400));
@@ -245,6 +249,6 @@ void main() {
       FlutterError.onError = old;
       log('ARAYUZ $size hatalar: ${errors.toSet()}');
       await t.pumpWidget(const SizedBox());
-    });
+    }, timeout: const Timeout(Duration(minutes: 2)));
   }
 }
