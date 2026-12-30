@@ -161,6 +161,8 @@ void main() {
           for (var k = 0; k < 3; k++) {
             await t.pump(const Duration(milliseconds: 30));
           }
+          st.camY = st.camY + 40 / z;
+          await t.pump(const Duration(milliseconds: 30));
           Offset at(double x, double y, [double up = 0]) {
             final c = Cam3D(st.camX, st.camY, z, size.width, size.height, d3);
             return c.toScreen(x, y) - Offset(0, up * c.scaleAt(y));
@@ -217,6 +219,7 @@ void main() {
           await t.tapAt(at(h.x, h.y, h.radius * 1.3));
           r.add('cati:${sel.contains(h.id)}');
           // 7) kutu
+          if (z == 1.0) await snap(t, 'ui_dokun_${size.width.round()}_$d3');
           st.camY = cy - size.height / 2 / z;
           sel.clear();
           st.selectMode = true;

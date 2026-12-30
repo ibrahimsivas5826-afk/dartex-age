@@ -471,18 +471,15 @@ class _GamePageState extends State<GamePage>
 
   void _clampCam() {
     final vw = view.width / zoom, vh = view.height / zoom;
-    final mx = placing != null ? max(0.0, vw / 2 - 30) : 0.0;
-    final my = placing != null ? max(0.0, vh / 2 - 30) : 0.0;
-    if (vw >= worldW + 2 * mx) {
-      camX = (worldW - vw) / 2;
-    } else {
-      camX = camX.clamp(-mx, worldW - vw + mx).toDouble();
-    }
-    if (vh >= worldH + 2 * my) {
-      camY = (worldH - vh) / 2;
-    } else {
-      camY = camY.clamp(-my, worldH - vh + my).toDouble();
-    }
+    // harita kenarı düğmelerin ve alt panelin altında kalmasın: biraz taşabilir
+    final near = placing != null;
+    final hx = max(0.0, vw / 2 - 30), hy = max(0.0, vh / 2 - 30);
+    final l = near ? hx : 95 / zoom, r = near ? hx : 125 / zoom;
+    final t = near ? hy : 45 / zoom;
+    final b = near ? hy : min(150.0, view.height * 0.42) / zoom;
+    final x1 = worldW - vw + r, y1 = worldH - vh + b;
+    camX = x1 <= -l ? (x1 - l) / 2 : camX.clamp(-l, x1).toDouble();
+    camY = y1 <= -t ? (y1 - t) / 2 : camY.clamp(-t, y1).toDouble();
   }
 
   void _centerOn(double x, double y) {
