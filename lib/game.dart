@@ -487,17 +487,17 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.skirmisher:
       UnitStats('Ciritçi', 55, 78, 4, 140, 1.6, 11, 11, 25, 35, 2),
   UnitKind.mangonel:
-      UnitStats('Taş Atar', 120, 42, 35, 200, 5, 26, 16, 0, 160, 3, 100),
+      UnitStats('Taş Atar', 120, 42, 45, 200, 4.5, 26, 16, 0, 160, 3, 100),
   UnitKind.tradeCart:
       UnitStats('Ticaret Arabası', 90, 80, 0, 0, 1, 16, 15, 0, 90, 2, 40),
   UnitKind.horseArcher:
-      UnitStats('Atlı Okçu', 85, 118, 8, 130, 1.5, 18, 14, 0, 50, 3, 60),
+      UnitStats('Atlı Okçu', 100, 118, 10, 135, 1.3, 18, 14, 0, 50, 3, 60),
   UnitKind.longbow:
-      UnitStats('Uzun Yaycı', 55, 76, 9, 215, 1.6, 15, 11, 0, 40, 3, 45),
+      UnitStats('Uzun Yaycı', 65, 76, 12, 215, 1.5, 15, 11, 0, 40, 3, 45),
   UnitKind.rockGuard:
       UnitStats('Kaya Muhafızı', 230, 62, 12, 22, 1.3, 19, 13, 80, 0, 3, 50),
   UnitKind.raider:
-      UnitStats('Nehir Akıncısı', 105, 108, 12, 22, 0.9, 12, 12, 60, 0, 3, 30),
+      UnitStats('Nehir Akıncısı', 95, 108, 11, 22, 0.9, 12, 12, 60, 0, 3, 30),
   UnitKind.hammerer:
       UnitStats('Çekiç Ustası', 140, 72, 20, 22, 1.7, 17, 13, 65, 0, 3, 55),
 };
@@ -3976,6 +3976,7 @@ class Game {
   /// Oka karşı zırh
   static double _pierce(UnitKind t) {
     if (t == UnitKind.ram) return 0.3;
+    if (t == UnitKind.mangonel || t == UnitKind.trebuchet) return 0.6;
     if (t == UnitKind.rockGuard) return 0.5;
     if (t == UnitKind.skirmisher) return 0.6;
     if (t == UnitKind.guard || t == UnitKind.horseman) return 0.85;
@@ -4048,6 +4049,11 @@ class Game {
     final s = unitStats[u.kind]!;
     final range = unitRange(u);
     final d = _dist(u, t) - t.radius - u.radius;
+    if (u.kind == UnitKind.mangonel && d < 34) {
+      // dibindeki düşmana atamaz: yakından savunmasızdır
+      if (u.autoT) _afterTarget(u);
+      return;
+    }
     if (d > range) {
       if (u.autoT && u.stance == 2) {
         _afterTarget(u);
@@ -4101,8 +4107,8 @@ class Game {
           if (e.id == t.id || e.dead || !hostile(e.team, u.team)) continue;
           if (e is! Unit && e is! Building) continue;
           final dd = _dist(e, t) - e.radius;
-          if (dd < 46) {
-            e.hp -= dmg * (dd < 20 ? 0.8 : 0.5);
+          if (dd < 50) {
+            e.hp -= dmg * (dd < 26 ? 0.85 : 0.6);
             e.lastHit = u.team;
             e.hitT = 0.2;
           }
@@ -4548,12 +4554,13 @@ class Game {
       }
     }
 
-    // duvarlar: önce çit halkası, sonra (orta/zor) taş halka
+    // duvarlar: önce çit halkası, sonra (orta/zor) taş halka; Kale için taş biriktirir
+    final wallStone = f.age >= 3 && has(BuildKind.castle) == 0 ? 520 : 100;
     if (!saving && time > cfg.firstAttack * 0.5 && _botPal < 12 && f.wood >= 60) {
       if (_botWallArc(BuildKind.palisade, hearth, 270, _botPal, vills)) {
         _botPal++;
       }
-    } else if (diff != Difficulty.kolay && f.age >= 2 && f.stone >= 160 && !saving && rng.nextDouble() < 0.3) {
+    } else if (diff != Difficulty.kolay && f.age >= 2 && f.stone >= wallStone + 60 && !saving && rng.nextDouble() < 0.3) {
       // çit halkasını taş duvara çevir
       for (final e in ents.values) {
         if (e is Building && !e.dead && e.team == _me && e.built && e.kind == BuildKind.palisade) {
@@ -4565,7 +4572,7 @@ class Game {
         f.age >= 2 &&
         _botPal >= 12 &&
         _botStone < 12 &&
-        f.stone >= 100) {
+        f.stone >= wallStone) {
       if (_botWallArc(BuildKind.wall, hearth, 330, _botStone, vills)) {
         _botStone++;
       }
@@ -4605,9 +4612,9 @@ class Game {
         _botBuild(BuildKind.archery, hearth, vills);
       } else if (f.age >= 3 && has(BuildKind.stable) == 0) {
         _botBuild(BuildKind.stable, hearth, vills);
-      } else if (f.age >= 3 && has(BuildKind.workshop) == 0 && f.wood >= 260) {
+      } else if (f.age >= 3 && has(BuildKind.workshop) == 0) {
         _botBuild(BuildKind.workshop, hearth, vills);
-      } else if (_smart >= 1 && f.age >= 3 && has(BuildKind.university) == 0 && f.wood >= 320) {
+      } else if (_smart >= 1 && f.age >= 3 && has(BuildKind.university) == 0) {
         _botBuild(BuildKind.university, hearth, vills);
       } else if (_smart == 2 && f.age >= 3 && rich && has(BuildKind.archery) < 2) {
         _botBuild(BuildKind.archery, hearth, vills);
@@ -4642,7 +4649,9 @@ class Game {
       // eksik askeri bina için odun biriktir
       final needArch = f.age >= 2 && has(BuildKind.archery) == 0;
       final needStable = f.age >= 3 && has(BuildKind.stable) == 0;
-      final reserve = (needArch || needStable) ? 150 : 0;
+      final needShop = f.age >= 3 && !needStable && has(BuildKind.workshop) == 0;
+      final needUni = _smart >= 1 && f.age >= 3 && !needStable && !needShop && has(BuildKind.university) == 0;
+      final reserve = (needShop || needUni) ? 200 : ((needArch || needStable) ? 150 : 0);
       for (final tent in tents) {
         if (f.wood < reserve + 40) break;
         if (tent.queue.length < 2) {
@@ -4749,7 +4758,7 @@ class Game {
     final hasArch = findBuilding(_me, BuildKind.archery)?.built ?? false;
     final hasStable = findBuilding(_me, BuildKind.stable)?.built ?? false;
     final hasShop = findBuilding(_me, BuildKind.workshop)?.built ?? false;
-    final w = <UnitKind, double>{UnitKind.spearman: 1.0, UnitKind.swordsman: f.age >= 2 ? 0.7 : 0.15};
+    final w = <UnitKind, double>{UnitKind.spearman: 1.0, UnitKind.swordsman: f.age >= 2 ? 0.7 : 0.0};
     if (f.age >= 2 && hasArch) {
       w[UnitKind.archer] = 1.0;
       w[UnitKind.skirmisher] = 0.25;

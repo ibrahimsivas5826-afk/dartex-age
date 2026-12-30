@@ -991,23 +991,25 @@ void main() {
       }
       // 8) botlar yeni şeyleri kullanıyor mu
       for (final d in Difficulty.values) {
-        for (final seed in [21, 22]) {
+        for (final seed in [21, 22, 23]) {
           final g = Game(seed, d, civ: Civ.steppe, rivalCiv: Civ.values[seed % 5]);
           final ph = hearthOf(g, Team.player);
           ph.maxHp = ph.hp = 1e8;
           final seen = <String>{};
+          var fa = -1.0;
           for (var i = 0; i < 24 * 600; i++) {
             g.update(0.1);
+            if (fa < 0 && g.botAttacks > 0) fa = g.time / 60;
             if (i % 50 == 0) {
               for (final e in g.ents.values) {
                 if (e is Unit && e.team == Team.enemy && e.kind.index >= UnitKind.swordsman.index) seen.add(e.kind.name);
-                if (e is Building && e.team == Team.enemy && e.built && (e.kind == BuildKind.workshop || e.kind == BuildKind.university)) seen.add(e.kind.name);
+                if (e is Building && e.team == Team.enemy && e.built && (e.kind == BuildKind.workshop || e.kind == BuildKind.university || e.kind == BuildKind.castle)) seen.add(e.kind.name);
               }
             }
             if (g.winner != null) break;
           }
           final f = g.fac[Team.enemy]!;
-          log('YENI bot ${d.name}/$seed: cag ${f.age} nufus ${f.pop}/${f.popCap} emanet ${g.relicsOf(Team.enemy)} saldiri ${g.botAttacks} gorulen $seen gelistirme ${f.techs.length} ${f.techs.map((t) => t.name).join(",")} skor ${g.score(Team.enemy)} bitis ${g.winner?.name} ${(g.time / 60).toStringAsFixed(1)}dk');
+          log('YENI bot ${d.name}/$seed: cag ${f.age} nufus ${f.pop}/${f.popCap} emanet ${g.relicsOf(Team.enemy)} ilk saldiri ${fa.toStringAsFixed(1)}dk gorulen $seen gelistirme ${f.techs.length} ${f.techs.map((t) => t.name).join(",")} skor ${g.score(Team.enemy)} bitis ${g.winner?.name} ${(g.time / 60).toStringAsFixed(1)}dk');
         }
       }
     });

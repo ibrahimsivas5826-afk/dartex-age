@@ -79,9 +79,9 @@ void main() {
       final errors = <String>[];
       final old = FlutterError.onError;
       FlutterError.onError = (d) => errors.add(d.exceptionAsString().split('\n').first);
-      await t.pumpWidget(MaterialApp(
-          theme: ThemeData.dark(),
-          home: RepaintBoundary(key: key, child: GamePage(diff: Difficulty.orta, loaded: g))));
+      await t.pumpWidget(RepaintBoundary(
+          key: key,
+          child: MaterialApp(theme: ThemeData.dark(), home: GamePage(diff: Difficulty.orta, loaded: g))));
       await t.pump(const Duration(milliseconds: 100));
       await t.pump(const Duration(milliseconds: 100));
       final dynamic st = t.state(find.byType(GamePage));

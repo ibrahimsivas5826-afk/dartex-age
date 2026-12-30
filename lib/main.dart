@@ -160,7 +160,7 @@ class _MenuPageState extends State<MenuPage> {
             '• Düşman köyüne saldırınca köylülerin "Alarm" ile Ocak\'a sığınır. İçerideki her 2 köylü Ocak\'ın attığı oka 1 ok ekler. Tehlike geçince "Alarmı Kapat".\n'
             '• Ocak\'ta Dokuma (köylü canı) ve El Arabası (daha çok taşıma, daha hızlı yürüme) geliştir.\n'
             '• Pazar\'da yiyecek, odun ve taşı altınla al ya da altın karşılığı sat. Fiyatlar alıp sattıkça değişir.\n'
-            '• Güç dengesi: Mızraklı atlılara; Atlı okçulara ve kuşatma araçlarına; Okçu yaya askerlere; Ciritçi okçulara; Kılıçlı mızraklılara karşı üstündür. Taş Atar kalabalığa vurur.\n'
+            '• Güç dengesi: Mızraklı atlılara; Atlı okçulara ve kuşatma araçlarına; Okçu mızraklılara; Ciritçi okçulara; Kılıçlı mızraklılara ve ciritçilere karşı üstündür. Taş Atar kalabalığa vurur ama dibine gelen düşmana atamaz, koru.\n'
             '• Yükseltme: asker binalarında birimlerini geliştir (Okçu → Arbaletli, Atlı → Şövalye gibi). Var olan askerlerin de güçlenir.\n'
             '• Özel birim: Kale\'de medeniyetine özel ★ birimi yetişir.\n'
             '• Kutsal Emanet: haritada parlayan altın sandıklar. Din Adamı seçip dokun, İbadethane\'ye götürür, sürekli altın kazandırır. Hepsini toplayıp 5 dakika korursan oyunu kazanırsın.\n'
