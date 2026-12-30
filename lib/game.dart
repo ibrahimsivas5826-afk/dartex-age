@@ -4758,6 +4758,22 @@ class Game {
     final hasArch = findBuilding(_me, BuildKind.archery)?.built ?? false;
     final hasStable = findBuilding(_me, BuildKind.stable)?.built ?? false;
     final hasShop = findBuilding(_me, BuildKind.workshop)?.built ?? false;
+    // kuşatma araçları: atölye varsa birkaç tane hazır tutar
+    var siege = 0, crowd = 0;
+    if (hasShop) {
+      for (final e in ents.values) {
+        if (e is! Unit || e.dead) continue;
+        if (e.team == _me && isSiege(e.kind)) siege++;
+        if (e.team == _foe && isSoldier(e.kind) && !isCavalry(e.kind)) crowd++;
+      }
+    }
+    final wantSiege = _smart == 2 ? 4 : (_smart == 1 ? 2 : 1);
+    if (at == BuildKind.workshop) {
+      if (siege >= wantSiege) return null;
+      if (_smart >= 1 && f.gold >= 100 && (crowd >= 6 || rng.nextBool())) return UnitKind.mangonel;
+      return f.gold >= 30 ? UnitKind.ram : null;
+    }
+    final saveGold = _smart >= 1 && hasShop && siege == 0 ? 100 : 0;
     final w = <UnitKind, double>{UnitKind.spearman: 1.0, UnitKind.swordsman: f.age >= 2 ? 0.7 : 0.0};
     if (f.age >= 2 && hasArch) {
       w[UnitKind.archer] = 1.0;
@@ -4792,16 +4808,9 @@ class Game {
       if (w.containsKey(UnitKind.horseman)) {
         w[UnitKind.horseman] = w[UnitKind.horseman]! + arch * 1.2 + spear * 0.2;
       }
-      if (f.age >= 3 && hasShop) {
-        final tot = w.values.fold(0.0, (a, b) => a + b);
-        w[UnitKind.ram] = tot * 0.08 + bld * 0.35;
-        w[UnitKind.mangonel] = tot * 0.06 + (arch + inf) * 0.12;
-      }
-    } else if (f.age >= 3 && hasShop) {
-      w[UnitKind.ram] = 0.18;
     }
     // altın yetmiyorsa altınsız birlik
-    w.removeWhere((k, _) => f.gold < unitStats[k]!.gold + 20 && unitStats[k]!.gold > 0);
+    w.removeWhere((k, _) => f.gold < unitStats[k]!.gold + 20 + saveGold && unitStats[k]!.gold > 0);
     if (w.isEmpty) return at == BuildKind.tent ? UnitKind.spearman : null;
     // ordunun istenen bileşimine göre birlik seç; bu bina yapamıyorsa bu tur bekler
     final totAll = w.values.fold(0.0, (a, b) => a + b);

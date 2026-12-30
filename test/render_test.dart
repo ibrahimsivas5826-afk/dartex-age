@@ -1000,9 +1000,14 @@ void main() {
           for (var i = 0; i < 24 * 600; i++) {
             g.update(0.1);
             if (fa < 0 && g.botAttacks > 0) fa = g.time / 60;
+            if (d == Difficulty.zor && i % 300 == 0 && i > 1800 && i < 5700 && fa < 0) {
+              final f = g.fac[Team.enemy]!;
+              final m = g.ents.values.where((e) => e is Unit && e.team == Team.enemy && isSoldier(e.kind) && e.kind != UnitKind.priest);
+              log('ORDU zor/$seed ${(g.time / 60).toStringAsFixed(1)}dk: asker ${m.length} ${m.map((e) => (e as Unit).state.name).toSet()} pop ${f.pop}/${f.popCap} cag ${f.age} y${f.food.round()} o${f.wood.round()} a${f.gold.round()} oldurulen ${g.me.kills}');
+            }
             if (i % 50 == 0) {
               for (final e in g.ents.values) {
-                if (e is Unit && e.team == Team.enemy && e.kind.index >= UnitKind.swordsman.index) seen.add(e.kind.name);
+                if (e is Unit && e.team == Team.enemy && (e.kind.index >= UnitKind.swordsman.index || isSiege(e.kind))) seen.add(e.kind.name);
                 if (e is Building && e.team == Team.enemy && e.built && (e.kind == BuildKind.workshop || e.kind == BuildKind.university || e.kind == BuildKind.castle)) seen.add(e.kind.name);
               }
             }
