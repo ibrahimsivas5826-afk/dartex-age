@@ -507,6 +507,7 @@ class WorldPainter extends CustomPainter {
     }
 
     final farms = blds.where((b) => b.kind == BuildKind.farm).toList();
+    _wallShadows(canvas, view);
     if (tilt) {
       // zemin bitti: dik nesneler ekran uzayında, derinliğe göre ölçekli çizilir
       canvas.restore();
@@ -1374,6 +1375,48 @@ class WorldPainter extends CustomPainter {
     c.restore();
   }
 
+  /// 3B görünümde uzağa giden parçaları perspektife göre eğer: basamak oluşmaz.
+  void _slant(Canvas c, double x, double y, void Function() draw) {
+    if (!tilt) {
+      draw();
+      return;
+    }
+    final a = _cam.toScreen(x, y - wallSeg / 2), b = _cam.toScreen(x, y + wallSeg / 2);
+    final dy = b.dy - a.dy;
+    if (dy < 0.01) {
+      draw();
+      return;
+    }
+    final sy = (dy / _cam.scaleAt(y) / (wallSeg * 0.766)).clamp(0.7, 1.4) * 1.03;
+    c.save();
+    c.translate(x, y);
+    c.skew((b.dx - a.dx) / dy, 0);
+    c.scale(1, sy);
+    c.translate(-x, -y);
+    draw();
+    c.restore();
+  }
+
+  /// Bütün duvarların zemin gölgesi tek seferde (üst üste binip koyulaşmasın)
+  void _wallShadows(Canvas c, Rect view) {
+    final st = Path(), wd = Path();
+    var any = false;
+    for (final b in _wallMap.values) {
+      if (!b.built || b.kind == BuildKind.gate) continue;
+      if (!view.contains(Offset(b.x, b.y)) || !g.known(b.x, b.y)) continue;
+      final path = b.kind == BuildKind.wall ? st : wd;
+      for (final d in _wallLinks(b.x, b.y, b.team)) {
+        final v = _dir8[d]!;
+        path.moveTo(b.x + 5, b.y + 5);
+        path.lineTo(b.x + 5 + v[0] * wallSeg / 2, b.y + 5 + v[1] * wallSeg / 2);
+        any = true;
+      }
+    }
+    if (!any) return;
+    c.drawPath(st, _stroke(const Color(0x38000000), 15)..strokeJoin = StrokeJoin.round);
+    c.drawPath(wd, _stroke(const Color(0x38000000), 8)..strokeJoin = StrokeJoin.round);
+  }
+
   /// 3D parçalardan duvar: arka kollar, köşe kulesi, ön kollar.
   bool _wallSprite(Canvas c, double x, double y, Team team, bool stone) {
     final m = stone ? 'ws' : 'wp';
@@ -1387,14 +1430,17 @@ class WorldPainter extends CustomPainter {
       tower = dot >= 0;
       bent = !(a[0] == -b[0] && a[1] == -b[1]);
     }
+    void arm(String key, String d) {
+      if (d == 'e' || d == 'w') {
+        _drawKey(c, key, x, y, team);
+      } else {
+        _slant(c, x, y, () => _drawKey(c, key, x, y, team));
+      }
+    }
+
     _flatScale(c, y, () {
       for (final d in links) {
-        final v = _dir8[d]!;
-        final l = Offset(v[0] * wallSeg / 2, v[1] * wallSeg / 2 * 0.766);
-        c.drawLine(Offset(x + 5, y + 3), Offset(x + 5, y + 3) + l, _stroke(const Color(0x2A000000), stone ? 15 : 7));
-      }
-      for (final d in links) {
-        if (!d.startsWith('s')) _drawKey(c, '${m}_$d', x, y, team);
+        if (!d.startsWith('s')) arm('${m}_$d', d);
       }
       if (tower) {
         _drawKey(c, '${m}_t', x, y, team);
@@ -1402,11 +1448,11 @@ class WorldPainter extends CustomPainter {
         _drawKey(c, 'ws_c', x, y, team);
       }
       for (final d in links) {
-        if (d.startsWith('s')) _drawKey(c, stone && tower ? 'wsx_$d' : '${m}_$d', x, y, team);
+        if (d.startsWith('s')) arm(stone && tower ? 'wsx_$d' : '${m}_$d', d);
       }
     });
     final cx = (x / wallSeg).floor(), cy = (y / wallSeg).floor();
-    if (!tower && (cx + cy) % 4 == 0) {
+    if (!tower && (cx + cy) % 6 == 0) {
       // düz bölümlerde seyrek takım bayrakları
       _flag(c, x, y - (stone ? 11 : 12), teamColor(team), 13);
     }
@@ -1858,7 +1904,13 @@ class WorldPainter extends CustomPainter {
         final vert = (l.contains('n') || l.contains('s')) && !l.contains('e') && !l.contains('w');
         final key = 'gate${amount >= 1 ? 's' : 'p'}${vert ? 'v' : 'h'}${open ? 'o' : 'c'}';
         if (!Sprites.img.containsKey(key)) return false;
-        _flatScale(c, y, () => _drawKey(c, key, x, y, team));
+        _flatScale(c, y, () {
+          if (vert) {
+            _slant(c, x, y, () => _drawKey(c, key, x, y, team));
+          } else {
+            _drawKey(c, key, x, y, team);
+          }
+        });
         return true;
       default:
         return false;
