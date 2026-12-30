@@ -4718,7 +4718,7 @@ class Game {
       // son emaneti uzun süre bırakır: oyuncunun itiraz edecek vakti olsun
       var left = 0;
       for (final e in ents.values) {
-        if (e is Relic) left++;
+        if (e is Relic && !mil.any((o) => o.state == UState.relic && o.targetId == e.id)) left++;
       }
       if (left <= 1 && (_smart < 2 || time < 25 * 60)) continue;
       Relic? rl;
