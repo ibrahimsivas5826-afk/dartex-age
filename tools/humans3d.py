@@ -1040,3 +1040,4 @@ if __name__ == '__main__':
             fh.truncate()
             json.dump(man, fh, indent=1)
         print('OK', name, info, flush=True)
+
