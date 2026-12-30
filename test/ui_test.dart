@@ -147,7 +147,7 @@ void main() {
         g.ungarrison(x);
       }
       for (final d3 in [true, false]) {
-        st.view3d = d3;
+        view3d = d3;
         for (final z in [0.6, 1.0, 1.5]) {
           st.zoom = z;
           final cx = h.x, cy = h.y + 330;
