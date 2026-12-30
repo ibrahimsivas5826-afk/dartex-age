@@ -182,36 +182,36 @@ void main() {
           await t.tapAt(p1);
           final w1 = Cam3D(st.camX, st.camY, z, size.width, size.height, d3).toWorld(p1);
           final av = men.map((u) => Offset(u.destX, u.destY)).reduce((a, b) => a + b) / 9.0;
-          r.add('git:\${sel.length == 9 && men.every((u) => u.state == UState.move)} sapma \${(av - w1).distance.round()}');
+          r.add('git:${sel.length == 9 && men.every((u) => u.state == UState.move)} sapma ${(av - w1).distance.round()}');
           // 2) kayan parmak
           pick();
           final gs = await t.startGesture(at(cx - 20, cy + 75));
           await gs.moveBy(const Offset(12, 9));
           await gs.moveBy(const Offset(10, 8));
           await gs.up();
-          r.add('kayan:\${men.every((u) => u.state == UState.move)}');
+          r.add('kayan:${men.every((u) => u.state == UState.move)}');
           // 3) düşmanın biraz dışına bas
           pick();
           await t.tapAt(at(foe.x, foe.y, 12) + const Offset(17, 6));
-          r.add('saldir:\${men.every((u) => u.state == UState.attack && u.targetId == foe.id)}');
+          r.add('saldir:${men.every((u) => u.state == UState.attack && u.targetId == foe.id)}');
           // 4) boşken adam seç (biraz ıska)
           sel.clear();
           await t.pump(const Duration(milliseconds: 500));
           await t.tapAt(at(men[6].x, men[6].y, 12) + const Offset(-15, 8));
-          r.add('sec:\${sel.length == 1 && sel.contains(men[6].id)}');
+          r.add('sec:${sel.length == 1 && sel.contains(men[6].id)}');
           // 5) ağacın tepesi
           final v = g.addUnit(Team.player, UnitKind.villager, cx - 100, cy + 40);
           sel
             ..clear()
             ..add(v.id);
           await t.tapAt(at(tree.x, tree.y, 32));
-          r.add('agac:\${v.state == UState.gather && v.targetId == tree.id}');
+          r.add('agac:${v.state == UState.gather && v.targetId == tree.id}');
           // 6) Ocak çatısı
           sel.clear();
           st.camY = h.y - size.height / 2 / z;
           await t.pump(const Duration(milliseconds: 500));
           await t.tapAt(at(h.x, h.y, h.radius * 1.3));
-          r.add('cati:\${sel.contains(h.id)}');
+          r.add('cati:${sel.contains(h.id)}');
           // 7) kutu
           st.camY = cy - size.height / 2 / z;
           sel.clear();
@@ -231,8 +231,8 @@ void main() {
           }
           await gb.up();
           st.selectMode = false;
-          r.add('kutu:\${men.where((u) => sel.contains(u.id)).length}/9');
-          log('DOKUNMA \${size.width.round()} \${d3 ? '3B' : '2B'} x\$z: \${r.join(' ')}');
+          r.add('kutu:${men.where((u) => sel.contains(u.id)).length}/9');
+          log('DOKUNMA ${size.width.round()} ${d3 ? '3B' : '2B'} x$z: ${r.join(' ')}');
         }
       }
       sel.clear();
