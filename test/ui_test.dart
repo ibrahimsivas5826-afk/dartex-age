@@ -12,6 +12,7 @@ import 'package:ilk_nesil/main.dart';
 import 'package:ilk_nesil/painters.dart';
 import 'package:ilk_nesil/sound.dart';
 import 'package:ilk_nesil/sprites.dart';
+import 'package:ilk_nesil/updater.dart';
 
 // Gerçek oyun ekranını açar, düğmelere basar, taşma/hata arar.
 
@@ -257,4 +258,44 @@ void main() {
       await t.pumpWidget(const SizedBox());
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
+
+  testWidgets('guncelleme seridi', (t) async {
+    await t.runAsync(fonts);
+    t.view.physicalSize = const Size(800, 360);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    const ch = MethodChannel('dartex/native');
+    final calls = <String>[];
+    var allowed = false;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, (c) async {
+      calls.add('${c.method}${c.arguments ?? ''}');
+      return c.method == 'updAllowed' ? allowed : true;
+    });
+    Future<void> native(Map<String, Object> m) async {
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'dartex/native', const StandardMethodCodec().encodeMethodCall(MethodCall('update', m)), (_) {});
+      await t.pump();
+    }
+
+    String txt() => find.byType(Text).evaluate().map((e) => (e.widget as Text).data).join(' | ');
+    await t.pumpWidget(RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: Center(child: UpdateBanner(url: 'https://x/a.apk', version: 27, name: '1.3.27'))))));
+    log('GUNCELLEME 1: ${txt()}');
+    await t.tap(find.text('Güncelle'));
+    await t.pump();
+    log('GUNCELLEME 2 izin: ${txt()}');
+    allowed = true;
+    await Updater.i.resumed();
+    await t.pump();
+    await native({'state': 'downloading', 'pct': 42, 'msg': ''});
+    log('GUNCELLEME 3 iniyor: ${txt()}');
+    await snap(t, 'ui_guncelleme');
+    await native({'state': 'installing', 'pct': 100, 'msg': ''});
+    log('GUNCELLEME 4: ${txt()}');
+    await native({'state': 'ready', 'pct': 100, 'msg': ''});
+    log('GUNCELLEME 5: ${txt()} cagrilar $calls');
+  });
 }

@@ -7,12 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'game.dart';
 import 'painters.dart';
 import 'setup.dart';
 import 'sound.dart';
+import 'updater.dart';
 
 /// Görünen sürüm: 1.3.<derleme no>
 const versionBase = '1.3';
@@ -82,17 +82,36 @@ class MenuPage extends StatefulWidget {
   State<MenuPage> createState() => _MenuPageState();
 }
 
-class _MenuPageState extends State<MenuPage> {
+class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
   bool _hasSave = false;
   int? _remote;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkSave();
+    _checkUpdate();
+  }
+
+  void _checkUpdate() {
     latestBuild().then((v) {
-      if (mounted) setState(() => _remote = v);
+      if (mounted && v != null) setState(() => _remote = v);
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) {
+      Updater.i.resumed();
+      if (_remote == null) _checkUpdate();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _checkSave() async {
@@ -254,23 +273,7 @@ class _MenuPageState extends State<MenuPage> {
                     ],
                   ),
                   if (_remote != null && buildNo > 0 && _remote! > buildNo)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Material(
-                        color: const Color(0xFF2E7D32),
-                        borderRadius: BorderRadius.circular(10),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => launchUrl(Uri.parse(apkUrl),
-                              mode: LaunchMode.externalApplication),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            child: Text('🎉 Yeni sürüm var: $versionBase.$_remote · İndirmek için dokun',
-                                style: const TextStyle(fontSize: 15, color: Colors.white)),
-                          ),
-                        ),
-                      ),
-                    ),
+                    UpdateBanner(url: apkUrl, version: _remote!, name: '$versionBase.$_remote'),
                   const SizedBox(height: 8),
                   Text(buildNo > 0 ? 'Sürüm $versionBase.$buildNo' : '',
                       style: const TextStyle(fontSize: 13, color: Colors.white60)),

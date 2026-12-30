@@ -31,5 +31,5 @@ jobs:
         run: |
           flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
           cp -r "$RUNNER_TEMP/tmpapp/android" ./android
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do cp assets/icon/mipmap-$d/ic_launcher.png android/app/src/main/res/mipmap-$d/ic_launcher.png; done
+          python3 tools/patch_android.py
           flutter build apk --release
