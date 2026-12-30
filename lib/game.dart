@@ -5463,9 +5463,10 @@ class Game {
       }
     }
     if (builder == null) return false;
-    for (var i = 0; i < 16; i++) {
+    for (var i = 0; i < 48; i++) {
       final a = rng.nextDouble() * 2 * pi;
-      final r = 120 + rng.nextDouble() * 100;
+      // yakın çevre dolduysa dışa doğru genişler
+      final r = i < 16 ? 120 + rng.nextDouble() * 100 : 200 + rng.nextDouble() * (i < 32 ? 110 : 260);
       final x = hearth.x + cos(a) * r;
       final y = hearth.y + sin(a) * r;
       if (canPlace(_me, k, x, y) == null) {
