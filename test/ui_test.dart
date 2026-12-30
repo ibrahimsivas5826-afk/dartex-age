@@ -183,7 +183,7 @@ void main() {
           await t.tapAt(p1);
           final w1 = Cam3D(st.camX, st.camY, z, size.width, size.height, d3).toWorld(p1);
           final av = men.map((u) => Offset(u.destX, u.destY)).reduce((a, b) => a + b) / 9.0;
-          r.add('git:${sel.length == 9 && men.every((u) => u.state == UState.move)} sapma ${(av - w1).distance.round()}');
+          r.add('git:${sel.length == 9 && men.every((u) => u.state == UState.move)} sapma ${(av - w1).distance.round()} ${sel.length} ${men.map((u) => u.state.name).toSet()} $p1');
           // 2) kayan parmak
           pick();
           final gs = await t.startGesture(at(cx - 20, cy + 75));
@@ -191,6 +191,9 @@ void main() {
           await gs.moveBy(const Offset(10, 8));
           await gs.up();
           r.add('kayan:${men.every((u) => u.state == UState.move)}');
+          if (!men.every((u) => u.state == UState.move)) {
+            r.add('[sel ${sel.length} ${men.map((u) => u.state.name).toSet()} hedef ${g.ents[men.first.targetId].runtimeType} kazanan ${g.winner} tapMode ${st.placing} kam ${st.camX.round()},${st.camY.round()} nokta ${at(cx - 20, cy + 75)}]');
+          }
           // 3) düşmanın biraz dışına bas
           pick();
           await t.tapAt(at(foe.x, foe.y, 12) + const Offset(17, 6));

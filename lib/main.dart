@@ -853,7 +853,8 @@ class _GamePageState extends State<GamePage>
   void _onScaleStart(ScaleStartDetails d) {
     _startZoom = zoom;
     if (selectMode && placing == null) {
-      boxA = d.localFocalPoint;
+      // kutu parmağın ilk bastığı yerden başlar
+      boxA = _multi ? d.localFocalPoint : _downAt;
       boxB = d.localFocalPoint;
     }
   }
