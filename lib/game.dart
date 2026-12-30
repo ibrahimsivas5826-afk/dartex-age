@@ -5089,6 +5089,11 @@ class Game {
       if (_getRes(f, r) > 900) w[r] = w[r]! * 0.4;
     }
     if (f.wood < 150) w[ResType.wood] = w[ResType.wood]! + 0.12;
+    // yiyecek yığılıp odun bitmişse köylüleri oduna kaydır (yoksa asker çıkmaz)
+    if (_smart >= 1 && f.wood < 150 && f.food > (_smart == 2 ? 450 : 900)) {
+      w[ResType.food] = w[ResType.food]! * 0.55;
+      w[ResType.wood] = w[ResType.wood]! + 0.18;
+    }
     return w;
   }
 
