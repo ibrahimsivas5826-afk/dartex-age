@@ -508,6 +508,15 @@ class WorldPainter extends CustomPainter {
 
     final farms = blds.where((b) => b.kind == BuildKind.farm).toList();
     _wallShadows(canvas, view);
+    for (final k in g.marks) {
+      final f = (k.life / 0.8).clamp(0.0, 1.0);
+      final col = Color(k.color).withAlpha((255 * min(1.0, f * 1.6)).round());
+      final r = k.r * (0.55 + 0.75 * f);
+      final o = Offset(k.x, k.y);
+      canvas.drawCircle(o, r, _p(col.withAlpha((50 * f).round())));
+      canvas.drawCircle(o, r, _stroke(col, 3));
+      canvas.drawCircle(o, 3, _p(col));
+    }
     if (tilt) {
       // zemin bitti: dik nesneler ekran uzayında, derinliğe göre ölçekli çizilir
       canvas.restore();

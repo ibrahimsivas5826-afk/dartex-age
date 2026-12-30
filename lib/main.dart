@@ -519,71 +519,113 @@ class _GamePageState extends State<GamePage>
     return null;
   }
 
-  /// 3B görünümde dokunulan nesne: ekranda çizildiği yere göre bulunur.
-  Entity? _hitScreen(Offset sp) {
+  /// Noktanın düşey bir gövdeye (ayaktan tepeye) ekrandaki uzaklığı
+  static double _bodyDist(Offset p, Offset foot, double h) {
+    final y = p.dy.clamp(foot.dy - h, foot.dy);
+    return (p - Offset(foot.dx, y)).distance;
+  }
+
+  static double _unitTall(UnitKind k) => isCavalry(k)
+      ? 36
+      : (isNaval(k) ? 30 : (k == UnitKind.sheep ? 12 : (isAnimal(k) ? 18 : 25)));
+
+  /// Dokunulan nesne, ekranda çizildiği yere ve o an seçili olana göre bulunur.
+  /// Birim seçiliyken kendi adamların ancak tam üstüne basılırsa sayılır;
+  /// böylece kalabalıkta yere basınca "git" emri verilir.
+  Entity? _hit(Offset sp) {
     final cam = _cam3;
+    final us = _selUnits();
+    final any = us.isNotEmpty;
+    final vill = us.any((u) => u.kind == UnitKind.villager);
+    final gather = vill || us.any((u) => u.kind == UnitKind.fishShip);
+    final priest = us.any((u) => u.kind == UnitKind.priest);
+    final cart = us.any((u) => u.kind == UnitKind.tradeCart);
     Entity? best;
     var bs = 1e9;
+    void offer(Entity e, double d, double reach, double rank) {
+      if (d > reach) return;
+      final s = rank + d / reach;
+      if (s < bs) {
+        bs = s;
+        best = e;
+      }
+    }
+
     for (final e in game.ents.values) {
       if (e.dead) continue;
-      if (e.team != Team.player && e is Unit && !game.seen(e.x, e.y)) continue;
+      final q = cam.toScreen(e.x, e.y);
+      if (q.dx < -120 || q.dy < -120 || q.dx > view.width + 120 || q.dy > view.height + 160) continue;
       if (!game.known(e.x, e.y)) continue;
       final k = cam.scaleAt(e.y);
-      final q = cam.toScreen(e.x, e.y);
-      // nesnenin gövdesi ayağının biraz yukarısındadır
-      final lift = e is Unit ? 14.0 : (e is Building ? e.radius * 0.35 : 10.0);
-      final cx = q.dx, cy = q.dy - lift * k;
-      double d;
-      if (e is Building) {
-        d = max((sp.dx - cx).abs(), (sp.dy - cy).abs()) / k - e.radius;
-      } else {
-        d = sqrt(pow(sp.dx - cx, 2) + pow(sp.dy - cy, 2)) / k - e.radius;
-      }
-      final pad = e is Unit ? 14.0 : 8.0;
-      if (d < pad) {
-        final score = d - (e is Unit ? 10 : 0);
-        if (score < bs) {
-          bs = score;
-          best = e;
+      if (e is Unit) {
+        final own = e.team == Team.player;
+        if (!own && !game.seen(e.x, e.y)) continue;
+        final d = _bodyDist(sp, q, _unitTall(e.kind) * k);
+        final wide = (isCavalry(e.kind) || isSiege(e.kind) || e.kind == UnitKind.tradeCart || isNaval(e.kind) ? 15.0 : 9.0) * k;
+        if (own && e.kind != UnitKind.sheep) {
+          if (any) {
+            offer(e, d, max(wide, 11), 2);
+          } else {
+            offer(e, d, max(wide + 6, 30), 0);
+          }
+        } else if (isBot(e.team)) {
+          offer(e, d, max(wide + 6, 28), 0);
+        } else {
+          // koyun, geyik, kurt
+          offer(e, d, max(wide + 4, any ? 22 : 16), any ? 1 : 3);
         }
+      } else if (e is Relic) {
+        offer(e, _bodyDist(sp, q, 14 * k), max(16 * k, priest ? 32 : 18), priest ? 0 : 2.5);
+      } else if (e is ResNode) {
+        if (any && !gather) continue;
+        final tree = e.type == ResType.wood;
+        offer(e, _bodyDist(sp, q, (tree ? 38.0 : 10.0) * k), max(13 * k, gather ? 22 : 14), gather ? 1 : 4);
+      } else if (e is Building) {
+        final own = e.team == Team.player;
+        if (own && any) {
+          final job = vill && (!e.built || e.kind == BuildKind.farm || e.hp < e.maxHp);
+          // seçili birlikler duvar, kapı ve tarlanın üstünden yürütülebilir
+          if (!job && (isWall(e.kind) || e.kind == BuildKind.farm)) continue;
+          if (cart && e.kind != BuildKind.market && !vill) continue;
+        }
+        final r = e.radius * k;
+        final tall = switch (e.kind) {
+              BuildKind.tower => 58.0,
+              BuildKind.castle => 72.0,
+              BuildKind.farm => e.radius * 0.8,
+              BuildKind.wall || BuildKind.palisade || BuildKind.gate => 18.0,
+              _ => e.radius * 1.5,
+            } *
+            k;
+        final dx = max(0.0, (sp.dx - q.dx).abs() - r);
+        final dy = sp.dy > q.dy ? max(0.0, sp.dy - q.dy - r * 0.8) : max(0.0, q.dy - sp.dy - tall);
+        final d = max(dx, dy);
+        // iç içe görünen binalarda öndeki seçilir
+        final front = (1 - (q.dy / max(1, view.height)).clamp(0.0, 1.0)) * 0.4;
+        offer(e, d, isWall(e.kind) ? 7 : 9, (own ? 3 : 1.5) + front);
       }
     }
     return best;
   }
 
-  Entity? _hit(Offset wp) {
-    Entity? best;
-    var bs = 1e9;
-    for (final e in game.ents.values) {
-      if (e.dead) continue;
-      if (e.team != Team.player && e is Unit && !game.seen(e.x, e.y)) continue;
-      if (!game.known(e.x, e.y)) continue;
-      final pad = e is Unit ? 14.0 : 8.0;
-      double d;
-      if (e is Building) {
-        d = max((wp.dx - e.x).abs(), (wp.dy - e.y).abs()) - e.radius;
-      } else {
-        final dx = wp.dx - e.x, dy = wp.dy - e.y;
-        d = sqrt(dx * dx + dy * dy) - e.radius;
-      }
-      if (d < pad) {
-        final score = d - (e is Unit ? 10 : 0);
-        if (score < bs) {
-          bs = score;
-          best = e;
-        }
-      }
-    }
-    return best;
+  /// Emrin alındığını gösteren halka ve hafif titreşim
+  void _mark(double x, double y, int color, [double r = 14]) {
+    game.marks.add(OrderMark(x, y, r, color));
+    HapticFeedback.selectionClick();
   }
 
-  void _moveGroup(List<Unit> us, Offset wp) => game.groupMove(us, wp.dx, wp.dy);
+  static const int _cGo = 0xFF7CFC6A, _cFight = 0xFFFF5A4A, _cWork = 0xFFFFD54F;
+
+  void _moveGroup(List<Unit> us, Offset wp) {
+    game.groupMove(us, wp.dx, wp.dy);
+    _mark(wp.dx, wp.dy, _cGo);
+  }
 
   void _onTap(Offset sp) {
     _demolishArm = -1;
     if (game.winner != null || placing != null) return;
     final wp = _toWorld(sp);
-    final hit = view3d ? _hitScreen(sp) : _hit(wp);
+    final hit = _hit(sp);
     final units = _selUnits();
     final villagers =
         units.where((u) => u.kind == UnitKind.villager).toList();
@@ -593,11 +635,13 @@ class _GamePageState extends State<GamePage>
     if (_tapMode != 0 && units.isNotEmpty) {
       if (_tapMode == 1) {
         game.groupMove(units, wp.dx, wp.dy, attack: true);
+        _mark(wp.dx, wp.dy, _cFight);
         _toast('Yoldaki düşmanlara saldırarak gidiyorlar');
       } else {
         for (final u in units) {
           game.orderPatrol(u, wp.dx, wp.dy);
         }
+        _mark(wp.dx, wp.dy, _cGo);
         _toast('Devriye başladı: iki nokta arasında gidip gelecekler');
       }
       setState(() => _tapMode = 0);
@@ -613,6 +657,7 @@ class _GamePageState extends State<GamePage>
             .compareTo(pow(b.x - hit.x, 2) + pow(b.y - hit.y, 2)));
         final free = priests.where((u) => !u.relic).toList();
         final e = game.orderRelic(free.isEmpty ? priests.first : free.first, hit);
+        _mark(hit.x, hit.y, _cWork);
         _toast(e ?? 'Din Adamı emaneti almaya gidiyor');
       }
       return;
@@ -647,6 +692,9 @@ class _GamePageState extends State<GamePage>
 
     if (hit != null && hit.team == Team.player) {
       if (hit is Building && villagers.isNotEmpty) {
+        if (!hit.built || hit.kind == BuildKind.farm || hit.hp < hit.maxHp) {
+          _mark(hit.x, hit.y, _cWork, hit.radius + 4);
+        }
         if (!hit.built) {
           for (final u in villagers) {
             game.orderBuild(u, hit);
@@ -699,6 +747,7 @@ class _GamePageState extends State<GamePage>
       sb.rallyX = wp.dx;
       sb.rallyY = wp.dy;
       sb.rallyTarget = hit is ResNode ? hit.id : -1;
+      _mark(wp.dx, wp.dy, _cGo);
       _toast(hit is ResNode
           ? 'Yeni köylüler buradan toplayacak'
           : 'Toplanma noktası belirlendi');
@@ -711,6 +760,7 @@ class _GamePageState extends State<GamePage>
     }
 
     if (hit is Unit && hit.team == Team.nature) {
+      _mark(hit.x, hit.y, _cFight, hit.radius + 5);
       for (final u in units) {
         if (!onlyBuildings(u.kind) && u.kind != UnitKind.priest) game.orderAttack(u, hit);
       }
@@ -718,6 +768,7 @@ class _GamePageState extends State<GamePage>
     }
 
     if (hit != null && isBot(hit.team)) {
+      _mark(hit.x, hit.y, _cFight, hit.radius + 5);
       if (hit is Unit && priests.isNotEmpty) {
         _toast(game.canConvert(hit)
             ? 'Din Adamı ikna ediyor: başarırsa birim senin safına geçer'
@@ -730,6 +781,7 @@ class _GamePageState extends State<GamePage>
     }
 
     if (hit is ResNode && game.resTypeOf(hit) != null) {
+      _mark(hit.x, hit.y, _cWork, hit.radius + 4);
       final others = <Unit>[];
       for (final u in units) {
         if (u.kind == UnitKind.villager ||
@@ -748,13 +800,15 @@ class _GamePageState extends State<GamePage>
 
   void _finishBox() {
     if (boxA == null || boxB == null) return;
-    final a = _toWorld(boxA!), b = _toWorld(boxB!);
-    final r = Rect.fromPoints(a, b);
+    // ekrandaki kutuyla seçilir: 3B görünümde de çizilen kutunun içi
+    final r = Rect.fromPoints(boxA!, boxB!);
     if (r.width < 8 && r.height < 8) return;
+    final cam = _cam3;
     final ids = <int>[];
     for (final e in game.ents.values) {
       if (e is Unit && !e.dead && e.team == Team.player) {
-        if (r.contains(Offset(e.x, e.y))) ids.add(e.id);
+        final q = cam.toScreen(e.x, e.y);
+        if (r.contains(q) || r.contains(q - Offset(0, 14 * cam.scaleAt(e.y)))) ids.add(e.id);
       }
     }
     if (ids.isNotEmpty) {
@@ -765,6 +819,36 @@ class _GamePageState extends State<GamePage>
   }
 
   // ------------------------------------------------------------ dokunuşlar
+
+  // kısa ve az kayan dokunuş da dokunuş sayılır
+  Offset _downAt = Offset.zero;
+  DateTime _downTime = DateTime(2000);
+  int _fingers = 0;
+  bool _multi = false;
+  double _maxDrift = 0, _camX0 = 0, _camY0 = 0;
+
+  void _onDown(PointerDownEvent e) {
+    _fingers++;
+    if (_fingers == 1) {
+      _downAt = e.localPosition;
+      _downTime = DateTime.now();
+      _multi = false;
+      _maxDrift = 0;
+      _camX0 = camX;
+      _camY0 = camY;
+    } else {
+      _multi = true;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    _maxDrift = max(_maxDrift, (e.localPosition - _downAt).distance);
+  }
+
+  void _onUp(PointerEvent e) => _fingers = max(0, _fingers - 1);
+
+  bool get _wasTap =>
+      !_multi && _maxDrift < 34 && DateTime.now().difference(_downTime).inMilliseconds < 380;
 
   void _onScaleStart(ScaleStartDetails d) {
     _startZoom = zoom;
@@ -792,6 +876,15 @@ class _GamePageState extends State<GamePage>
   }
 
   void _onScaleEnd(ScaleEndDetails d) {
+    if (_wasTap) {
+      boxA = null;
+      boxB = null;
+      camX = _camX0;
+      camY = _camY0;
+      _onTap(_downAt);
+      setState(() {});
+      return;
+    }
     if (boxA != null && boxB != null) _finishBox();
     boxA = null;
     boxB = null;
@@ -1861,7 +1954,12 @@ class _GamePageState extends State<GamePage>
           return Stack(
             children: [
               Positioned.fill(
-                child: GestureDetector(
+                child: Listener(
+                  onPointerDown: _onDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: _onUp,
+                  onPointerCancel: _onUp,
+                  child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapUp: (d) => _onTap(d.localPosition),
                   onScaleStart: _onScaleStart,
@@ -1872,6 +1970,7 @@ class _GamePageState extends State<GamePage>
                         ghost, placing, ghostOk, box, _fogImg, wallStart, tilt: view3d),
                     size: Size.infinite,
                   ),
+                ),
                 ),
               ),
               Positioned.fill(
@@ -1933,7 +2032,7 @@ class _GamePageState extends State<GamePage>
                         top: 42,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [_minimap(), _groupBar(), _scoreBoard()],
+                          children: [_minimap(), _groupBar(), IgnorePointer(child: _scoreBoard())],
                         ),
                       ),
                       Positioned(
@@ -2044,7 +2143,7 @@ class _GamePageState extends State<GamePage>
                           top: 42,
                           left: 0,
                           right: 0,
-                          child: Center(
+                          child: IgnorePointer(child: Center(
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 6),
@@ -2055,7 +2154,7 @@ class _GamePageState extends State<GamePage>
                               child: Text(game.message,
                                   style: const TextStyle(fontSize: 14)),
                             ),
-                          ),
+                          )),
                         ),
                       if (placing != null)
                         const Positioned(

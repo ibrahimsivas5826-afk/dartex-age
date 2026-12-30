@@ -736,6 +736,13 @@ class Proj {
   Proj(this.x1, this.y1, this.x2, this.y2, this.life) : total = life;
 }
 
+class OrderMark {
+  final double x, y, r;
+  final int color;
+  double life = 0.8;
+  OrderMark(this.x, this.y, this.r, this.color);
+}
+
 class Game {
   final Random rng;
   int _nextId = 1;
@@ -800,6 +807,8 @@ class Game {
   double gameSpeed = 1;
   final BotCfg cfg;
   final List<FloatText> floats = [];
+  /// Oyuncunun son emirlerinin yerdeki işareti
+  final List<OrderMark> marks = [];
   final List<Decal> decals = [];
   final Uint8List water = Uint8List(gridN * gridN);
   final Map<Team, double> wonderT = {};
@@ -2755,6 +2764,10 @@ class Game {
     for (final p in projs) {
       p.life -= dt;
     }
+    for (final k in marks) {
+      k.life -= dt / gameSpeed;
+    }
+    marks.removeWhere((k) => k.life <= 0);
     for (final ft in floats) {
       ft.life -= dt;
     }

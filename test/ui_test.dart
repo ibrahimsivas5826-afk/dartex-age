@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilk_nesil/game.dart';
 import 'package:ilk_nesil/main.dart';
+import 'package:ilk_nesil/painters.dart';
 import 'package:ilk_nesil/sound.dart';
 import 'package:ilk_nesil/sprites.dart';
 
@@ -140,6 +141,101 @@ void main() {
         await t.pump(const Duration(milliseconds: 90));
       }
       log('ARAYUZ siginan: ${g.ents.values.whereType<Building>().fold(0, (int a, x) => a + x.garrison.length)}');
+      // --- dokunma isabeti ---
+      for (final x in g.ents.values.whereType<Building>().toList()) {
+        g.ungarrison(x);
+      }
+      for (final d3 in [true, false]) {
+        st.view3d = d3;
+        for (final z in [0.6, 1.0, 1.5]) {
+          st.zoom = z;
+          final cx = h.x, cy = h.y + 330;
+          g.ents.removeWhere((k, e) => (e is ResNode || e is Building && e.kind != BuildKind.hearth || e is Unit) && (e.x - cx).abs() < 900 && (e.y - cy).abs() < 500);
+          final men = [for (var j = 0; j < 9; j++) g.addUnit(Team.player, j.isEven ? UnitKind.swordsman : UnitKind.archer, cx - 60 + (j % 3) * 28, cy - 30 + (j ~/ 3) * 28)..stance = 3];
+          final foe = g.addUnit(Team.enemy, UnitKind.spearman, cx + 70, cy)..stance = 3;
+          final tree = ResNode(990000 + (z * 10).round() + (d3 ? 100 : 0), cx + 10, cy - 70, ResType.wood, 100, 12);
+          g.ents[tree.id] = tree;
+          st.camX = cx - size.width / 2 / z;
+          st.camY = cy - size.height / 2 / z;
+          for (var k = 0; k < 3; k++) {
+            await t.pump(const Duration(milliseconds: 30));
+          }
+          Offset at(double x, double y, [double up = 0]) {
+            final c = Cam3D(st.camX, st.camY, z, size.width, size.height, d3);
+            return c.toScreen(x, y) - Offset(0, up * c.scaleAt(y));
+          }
+
+          void pick() {
+            sel
+              ..clear()
+              ..addAll(men.map((u) => u.id));
+            for (final u in men) {
+              u.state = UState.idle;
+              u.targetId = -1;
+            }
+          }
+
+          final r = <String>[];
+          // 1) kalabalığın hemen yanına bas: hepsi gitmeli, seçim bozulmamalı
+          pick();
+          final p1 = at(men[8].x + 24, men[8].y + 14);
+          await t.tapAt(p1);
+          final w1 = Cam3D(st.camX, st.camY, z, size.width, size.height, d3).toWorld(p1);
+          final av = men.map((u) => Offset(u.destX, u.destY)).reduce((a, b) => a + b) / 9.0;
+          r.add('git:\${sel.length == 9 && men.every((u) => u.state == UState.move)} sapma \${(av - w1).distance.round()}');
+          // 2) kayan parmak
+          pick();
+          final gs = await t.startGesture(at(cx - 20, cy + 75));
+          await gs.moveBy(const Offset(12, 9));
+          await gs.moveBy(const Offset(10, 8));
+          await gs.up();
+          r.add('kayan:\${men.every((u) => u.state == UState.move)}');
+          // 3) düşmanın biraz dışına bas
+          pick();
+          await t.tapAt(at(foe.x, foe.y, 12) + const Offset(17, 6));
+          r.add('saldir:\${men.every((u) => u.state == UState.attack && u.targetId == foe.id)}');
+          // 4) boşken adam seç (biraz ıska)
+          sel.clear();
+          await t.pump(const Duration(milliseconds: 500));
+          await t.tapAt(at(men[6].x, men[6].y, 12) + const Offset(-15, 8));
+          r.add('sec:\${sel.length == 1 && sel.contains(men[6].id)}');
+          // 5) ağacın tepesi
+          final v = g.addUnit(Team.player, UnitKind.villager, cx - 100, cy + 40);
+          sel
+            ..clear()
+            ..add(v.id);
+          await t.tapAt(at(tree.x, tree.y, 32));
+          r.add('agac:\${v.state == UState.gather && v.targetId == tree.id}');
+          // 6) Ocak çatısı
+          sel.clear();
+          st.camY = h.y - size.height / 2 / z;
+          await t.pump(const Duration(milliseconds: 500));
+          await t.tapAt(at(h.x, h.y, h.radius * 1.3));
+          r.add('cati:\${sel.contains(h.id)}');
+          // 7) kutu
+          st.camY = cy - size.height / 2 / z;
+          sel.clear();
+          st.selectMode = true;
+          await t.pump(const Duration(milliseconds: 30));
+          for (var j = 0; j < 9; j++) {
+            men[j]
+              ..state = UState.idle
+              ..x = cx - 60 + (j % 3) * 28
+              ..y = cy - 30 + (j ~/ 3) * 28;
+          }
+          final b0 = at(cx - 85, cy - 50), b1 = at(cx + 20, cy + 45);
+          final gb = await t.startGesture(b0);
+          for (var j = 1; j <= 6; j++) {
+            await gb.moveTo(Offset.lerp(b0, b1, j / 6)!);
+            await t.pump(const Duration(milliseconds: 16));
+          }
+          await gb.up();
+          st.selectMode = false;
+          r.add('kutu:\${men.where((u) => sel.contains(u.id)).length}/9');
+          log('DOKUNMA \${size.width.round()} \${d3 ? '3B' : '2B'} x\$z: \${r.join(' ')}');
+        }
+      }
+      sel.clear();
       final tt = await tap('📜 Teknoloji');
       await t.pump(const Duration(milliseconds: 400));
       await snap(t, 'ui_agac_${size.width.round()}');
