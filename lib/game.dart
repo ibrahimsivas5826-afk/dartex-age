@@ -55,15 +55,46 @@ enum UnitKind {
   guard,
   trebuchet,
   fishShip,
-  warShip
+  warShip,
+  swordsman,
+  skirmisher,
+  mangonel,
+  tradeCart,
+  horseArcher,
+  longbow,
+  rockGuard,
+  raider,
+  hammerer
 }
 
 bool isAnimal(UnitKind k) =>
     k == UnitKind.deer || k == UnitKind.wolf || k == UnitKind.sheep;
 bool isSoldier(UnitKind k) =>
-    k != UnitKind.villager && k != UnitKind.priest && k != UnitKind.fishShip && !isAnimal(k);
+    k != UnitKind.villager && k != UnitKind.priest && k != UnitKind.fishShip && k != UnitKind.tradeCart && !isAnimal(k);
 /// Gemiler sadece suda gider
 bool isNaval(UnitKind k) => k == UnitKind.fishShip || k == UnitKind.warShip;
+
+bool isCavalry(UnitKind k) =>
+    k == UnitKind.horseman || k == UnitKind.scout || k == UnitKind.horseArcher;
+bool isRanged(UnitKind k) =>
+    k == UnitKind.archer ||
+    k == UnitKind.skirmisher ||
+    k == UnitKind.horseArcher ||
+    k == UnitKind.longbow;
+bool isSiege(UnitKind k) =>
+    k == UnitKind.ram || k == UnitKind.trebuchet || k == UnitKind.mangonel;
+/// Sadece binalara saldırabilen kuşatma araçları
+bool onlyBuildings(UnitKind k) => k == UnitKind.ram || k == UnitKind.trebuchet;
+
+/// Her medeniyetin Kale'de yetişen özel birimi
+const Map<Civ, UnitKind> uniqueUnit = {
+  Civ.steppe: UnitKind.horseArcher,
+  Civ.forest: UnitKind.longbow,
+  Civ.mountain: UnitKind.rockGuard,
+  Civ.river: UnitKind.raider,
+  Civ.smith: UnitKind.hammerer,
+};
+bool isUnique(UnitKind k) => uniqueUnit.containsValue(k);
 
 enum BuildKind {
   hearth,
@@ -85,7 +116,9 @@ enum BuildKind {
   lumber,
   mine,
   mill,
-  dock
+  dock,
+  workshop,
+  university
 }
 
 /// Bu bina hangi kaynağı kabul eder (toplayıcılar buraya bırakır)?
@@ -112,13 +145,25 @@ List<UnitKind> trainsAt(BuildKind k) {
     case BuildKind.hearth:
       return const [UnitKind.villager];
     case BuildKind.tent:
-      return const [UnitKind.spearman, UnitKind.ram];
+      return const [UnitKind.swordsman, UnitKind.spearman];
     case BuildKind.archery:
-      return const [UnitKind.archer];
+      return const [UnitKind.archer, UnitKind.skirmisher];
     case BuildKind.stable:
       return const [UnitKind.scout, UnitKind.horseman];
     case BuildKind.castle:
-      return const [UnitKind.guard, UnitKind.trebuchet];
+      return const [
+        UnitKind.horseArcher,
+        UnitKind.longbow,
+        UnitKind.rockGuard,
+        UnitKind.raider,
+        UnitKind.hammerer,
+        UnitKind.guard,
+        UnitKind.trebuchet
+      ];
+    case BuildKind.workshop:
+      return const [UnitKind.ram, UnitKind.mangonel];
+    case BuildKind.market:
+      return const [UnitKind.tradeCart];
     case BuildKind.temple:
       return const [UnitKind.priest];
     case BuildKind.dock:
@@ -149,8 +194,58 @@ enum Tech {
   loom,
   wheelbarrow,
   ironSword,
-  chainMail
+  chainMail,
+  longSword,
+  champion,
+  pike,
+  halberd,
+  crossbow,
+  heavyCrossbow,
+  eliteSkirmisher,
+  lightCavalry,
+  knight,
+  eliteUnique,
+  conscription,
+  masonry,
+  guardTower,
+  ballistics,
+  siegeEng,
+  scaffold,
+  sanctity,
+  fervor,
+  illumination,
+  horseCollar,
+  heavyPlow,
+  caravan
 }
+
+/// Önce araştırılması gereken geliştirme
+const Map<Tech, Tech> techReq = {
+  Tech.champion: Tech.longSword,
+  Tech.halberd: Tech.pike,
+  Tech.heavyCrossbow: Tech.crossbow,
+  Tech.heavyPlow: Tech.horseCollar,
+};
+
+/// Birim yükseltmesi: hangi birim, can çarpanı, ek saldırı, yeni adı
+class LineUp {
+  final UnitKind unit;
+  final double hp, atk;
+  final String name;
+  const LineUp(this.unit, this.hp, this.atk, this.name);
+}
+
+const Map<Tech, LineUp> lineUps = {
+  Tech.longSword: LineUp(UnitKind.swordsman, 1.2, 3, 'Uzun Kılıçlı'),
+  Tech.champion: LineUp(UnitKind.swordsman, 1.25, 4, 'Şampiyon'),
+  Tech.pike: LineUp(UnitKind.spearman, 1.2, 2, 'Kargılı'),
+  Tech.halberd: LineUp(UnitKind.spearman, 1.2, 3, 'Teberli'),
+  Tech.crossbow: LineUp(UnitKind.archer, 1.2, 2, 'Arbaletli'),
+  Tech.heavyCrossbow: LineUp(UnitKind.archer, 1.25, 2, 'Ağır Arbaletli'),
+  Tech.eliteSkirmisher: LineUp(UnitKind.skirmisher, 1.25, 2, 'Usta Ciritçi'),
+  Tech.lightCavalry: LineUp(UnitKind.scout, 1.35, 4, 'Hafif Süvari'),
+  Tech.knight: LineUp(UnitKind.horseman, 1.3, 4, 'Şövalye'),
+};
 
 class TechInfo {
   final String name, desc;
@@ -173,6 +268,51 @@ const Map<Tech, TechInfo> techInfo = {
       'Dokuma', 'Köylü canı +15', 0, 0, 50, 1, 20, BuildKind.hearth),
   Tech.ironSword: TechInfo('Demir Kılıç', 'Asker saldırısı +3', 200, 0, 250, 4, 40),
   Tech.chainMail: TechInfo('Zincir Zırh', 'Asker canı +%20', 200, 0, 200, 4, 40),
+  Tech.longSword: TechInfo('Uzun Kılıçlı', 'Kılıçlı: can +%20, saldırı +3',
+      200, 0, 65, 3, 30, BuildKind.tent),
+  Tech.champion: TechInfo('Şampiyon', 'Kılıçlı: can +%25, saldırı +4', 450, 0,
+      250, 4, 45, BuildKind.tent),
+  Tech.pike: TechInfo('Kargılı', 'Mızraklı: can +%20, saldırı +2', 200, 0, 90,
+      3, 30, BuildKind.tent),
+  Tech.halberd: TechInfo('Teberli', 'Mızraklı: can +%20, saldırı +3', 300, 0,
+      300, 4, 45, BuildKind.tent),
+  Tech.crossbow: TechInfo('Arbaletli', 'Okçu: can +%20, saldırı +2', 125, 0, 75,
+      3, 30, BuildKind.archery),
+  Tech.heavyCrossbow: TechInfo('Ağır Arbaletli',
+      'Okçu: can +%25, saldırı +2', 350, 0, 300, 4, 45, BuildKind.archery),
+  Tech.eliteSkirmisher: TechInfo('Usta Ciritçi',
+      'Ciritçi: can +%25, saldırı +2', 200, 130, 0, 3, 35, BuildKind.archery),
+  Tech.lightCavalry: TechInfo('Hafif Süvari',
+      'Keşif Atlısı: can +%35, saldırı +4', 150, 0, 50, 3, 30, BuildKind.stable),
+  Tech.knight: TechInfo('Şövalye', 'Atlı: can +%30, saldırı +4', 300, 0, 300, 4,
+      45, BuildKind.stable),
+  Tech.eliteUnique: TechInfo('Seçkin Birlik',
+      'Özel birimin: can +%25, saldırı +3', 500, 0, 350, 4, 45, BuildKind.castle),
+  Tech.conscription: TechInfo('Seferberlik', 'Askerler %33 hızlı yetişir', 150, 0,
+      150, 4, 40, BuildKind.castle),
+  Tech.masonry: TechInfo('Duvarcılık', 'Bina ve duvar canı +%20', 150, 175, 0, 3,
+      35, BuildKind.university),
+  Tech.guardTower: TechInfo('Muhafız Kulesi', 'Kule canı +%40, hasarı +%60', 100,
+      250, 0, 3, 35, BuildKind.university),
+  Tech.ballistics: TechInfo('Balistik', 'Okçu, kule ve gemi menzili +20, saldırı +1',
+      200, 0, 175, 3, 45, BuildKind.university),
+  Tech.scaffold: TechInfo('İskele', 'Köylüler %25 hızlı inşa eder', 150, 200, 0, 3,
+      35, BuildKind.university),
+  Tech.siegeEng: TechInfo('Kuşatma Ustaları',
+      'Kuşatma hasarı +%25, taş atar ve mancınık menzili +25', 300, 300, 0, 4, 45,
+      BuildKind.university),
+  Tech.sanctity: TechInfo('Kutsiyet', 'Din Adamı canı +%50', 0, 0, 120, 3, 30,
+      BuildKind.temple),
+  Tech.fervor: TechInfo('Şevk', 'Din Adamı hızı +%20', 0, 0, 140, 3, 30,
+      BuildKind.temple),
+  Tech.illumination: TechInfo('Aydınlanma', 'İkna gücü 2 kat hızlı dolar', 0, 0, 120,
+      4, 35, BuildKind.temple),
+  Tech.horseCollar: TechInfo('Boyunduruk', 'Yeni tarlalarda +150 yiyecek', 75, 75, 0,
+      2, 25, BuildKind.mill),
+  Tech.heavyPlow: TechInfo('Ağır Saban', 'Yeni tarlalarda +200 yiyecek', 125, 125, 0,
+      3, 35, BuildKind.mill),
+  Tech.caravan: TechInfo('Kervan', 'Ticaret Arabası %40 hızlı', 200, 0, 200, 3, 35,
+      BuildKind.market),
   Tech.wheelbarrow: TechInfo('El Arabası', 'Köylü yükü +%33, hızı +%10', 175,
       50, 0, 2, 30, BuildKind.hearth),
 };
@@ -188,15 +328,15 @@ class CivInfo {
 
 const Map<Civ, CivInfo> civInfo = {
   Civ.steppe: CivInfo('Bozkır Atlıları', '🐎',
-      'Atlı ve Keşif Atlısı canı +%25, hızı +%10'),
+      'Atlı birlik canı +%25, hızı +%10 · ★ Atlı Okçu'),
   Civ.forest: CivInfo('Orman Okçuları', '🏹',
-      'Odun toplama +%20, okçu menzili uzun'),
+      'Odun toplama +%20, okçu menzili uzun · ★ Uzun Yaycı'),
   Civ.mountain: CivInfo('Dağ Ustaları', '⛰️',
-      'Taş ve altın toplama +%20, binalar +%25 sağlam'),
+      'Taş ve altın +%20, binalar +%25 sağlam · ★ Kaya Muhafızı'),
   Civ.river: CivInfo('Nehir Balıkçıları', '🐟',
-      'Yiyecek +%15, balık +%35, köylüler +%10 hızlı'),
+      'Yiyecek +%15, balık +%35, köylü hızı +%10 · ★ Nehir Akıncısı'),
   Civ.smith: CivInfo('Demir Ocağı', '⚒️',
-      'Askerler +1 saldırı ve +%10 can'),
+      'Askerler +1 saldırı, +%10 can · ★ Çekiç Ustası'),
 };
 
 enum MapType { lakes, river, forest, plains, sea, desert, winter, highlands }
@@ -279,8 +419,14 @@ enum UState {
   build,
   attack,
   attackMove,
-  garrison
+  garrison,
+  relic,
+  trade
 }
+
+const double relicWin = 300;
+const List<String> stanceNames = ['Saldırgan', 'Savunmacı', 'Yerinde Dur', 'Pasif'];
+const List<String> formationNames = ['Serbest', 'Sıkı', 'Dağınık'];
 
 /// Dünya boyutu harita büyüklüğüne göre değişir.
 double worldW = 2600;
@@ -303,6 +449,7 @@ const List<int> ageWood = [0, 0, 100, 250, 300];
 const List<int> ageStone = [0, 0, 0, 100, 200];
 const List<int> ageGold = [0, 0, 0, 100, 400];
 const double wonderWin = 300;
+const int popMax = 100;
 
 class UnitStats {
   final String name;
@@ -335,6 +482,24 @@ const Map<UnitKind, UnitStats> unitStats = {
   UnitKind.wolf: UnitStats('Kurt', 40, 88, 4, 18, 1.2, 0, 11, 0, 0, 1),
   UnitKind.fishShip: UnitStats('Balıkçı Gemisi', 70, 92, 0, 0, 1, 14, 16, 0, 75, 1),
   UnitKind.warShip: UnitStats('Savaş Gemisi', 150, 86, 8, 150, 1.6, 18, 17, 0, 90, 2, 35),
+  UnitKind.swordsman:
+      UnitStats('Kılıçlı', 90, 76, 10, 22, 1.0, 13, 12, 55, 0, 1, 20),
+  UnitKind.skirmisher:
+      UnitStats('Ciritçi', 55, 78, 4, 140, 1.6, 11, 11, 25, 35, 2),
+  UnitKind.mangonel:
+      UnitStats('Taş Atar', 120, 42, 35, 200, 5, 26, 16, 0, 160, 3, 100),
+  UnitKind.tradeCart:
+      UnitStats('Ticaret Arabası', 90, 80, 0, 0, 1, 16, 15, 0, 90, 2, 40),
+  UnitKind.horseArcher:
+      UnitStats('Atlı Okçu', 85, 118, 8, 130, 1.5, 18, 14, 0, 50, 3, 60),
+  UnitKind.longbow:
+      UnitStats('Uzun Yaycı', 55, 76, 9, 215, 1.6, 15, 11, 0, 40, 3, 45),
+  UnitKind.rockGuard:
+      UnitStats('Kaya Muhafızı', 230, 62, 12, 22, 1.3, 19, 13, 80, 0, 3, 50),
+  UnitKind.raider:
+      UnitStats('Nehir Akıncısı', 105, 108, 12, 22, 0.9, 12, 12, 60, 0, 3, 30),
+  UnitKind.hammerer:
+      UnitStats('Çekiç Ustası', 140, 72, 20, 22, 1.7, 17, 13, 65, 0, 3, 55),
 };
 
 class BuildStats {
@@ -366,6 +531,8 @@ const Map<BuildKind, BuildStats> buildStats = {
   BuildKind.mine: BuildStats('Maden Kampı', 42, 220, 14, 50, 0, 1, 0),
   BuildKind.mill: BuildStats('Değirmen', 46, 260, 16, 60, 0, 1, 0),
   BuildKind.dock: BuildStats('Liman', 50, 600, 25, 120, 0, 1, 0),
+  BuildKind.workshop: BuildStats('Kuşatma Atölyesi', 56, 400, 30, 200, 0, 3, 0),
+  BuildKind.university: BuildStats('Üniversite', 58, 450, 35, 200, 0, 3, 0),
 };
 
 class Entity {
@@ -409,6 +576,17 @@ class Unit extends Entity {
   List<Offset2> path = const [];
   int pathI = 0;
   double pathCd = 0;
+  /// Duruş: 0 saldırgan, 1 savunmacı, 2 yerinde dur, 3 pasif
+  int stance = 0;
+  bool patrol = false;
+  double patX = 0, patY = 0;
+  /// Sıkı düzende yürürken hız sınırı (0 = yok)
+  double cap = 0;
+  /// Din Adamı: emanet taşıyor mu, inancı ve ikna süresi
+  bool relic = false;
+  double faith = 1, convT = 0;
+  /// Ticaret: kendi Pazar'ı ve hedef Pazar
+  int tradeA = -1, tradeB = -1;
   Unit(int id, Team team, this.kind, double x, double y, double hp,
       double radius)
       : super(id, team, x, y, hp, radius);
@@ -437,12 +615,18 @@ class Building extends Entity {
   bool alarm = false;
   /// Kilitli kapı: kendi birimlerini de geçirmez.
   bool locked = false;
+  int relics = 0;
   bool hasRally = false;
   double rallyX = 0, rallyY = 0;
   int rallyTarget = -1;
   Building(int id, Team team, this.kind, double x, double y, double hp,
       double radius, this.built)
       : super(id, team, x, y, hp, radius);
+}
+
+/// Kutsal emanet: Din Adamı alıp İbadethane'ye götürür, altın kazandırır.
+class Relic extends Entity {
+  Relic(int id, double x, double y) : super(id, Team.nature, x, y, 1, 11);
 }
 
 class ResNode extends Entity {
@@ -470,6 +654,8 @@ class Faction {
   double gathered = 0;
   int trained = 0, kills = 0, razed = 0;
   final List<double> price = [100, 100, 100];
+  /// Biten tarla odun varsa kendiliğinden yeniden ekilir
+  bool autoFarm = true;
   Faction(this.food, this.wood, this.stone);
 
   Map<String, dynamic> toJson() => {
@@ -487,6 +673,7 @@ class Faction {
         'ra': razed,
         'pr': price,
         'cv': civ.index,
+        'af': autoFarm,
       };
 
   static Faction fromJson(Map<String, dynamic> j) {
@@ -504,6 +691,7 @@ class Faction {
     f.razed = j['ra'] as int;
     final cv = j['cv'];
     if (cv is int) f.civ = Civ.values[cv];
+    f.autoFarm = (j['af'] as bool?) ?? true;
     final pr = j['pr'];
     if (pr is List) {
       for (var i = 0; i < 3 && i < pr.length; i++) {
@@ -534,7 +722,9 @@ const List<String> resNames = ['Yiyecek', 'Odun', 'Taş', 'Altın'];
 class Beam {
   final int from, to;
   double life;
-  Beam(this.from, this.to) : life = 0.5;
+  /// İkna ışını (altın rengi); değilse iyileştirme (yeşil)
+  final bool conv;
+  Beam(this.from, this.to, [this.conv = false]) : life = 0.5;
 }
 
 const double priestRange = 140;
@@ -553,6 +743,11 @@ class Game {
   final Map<Team, Faction> fac = {};
   final List<Proj> projs = [];
   final List<Beam> beams = [];
+  /// Bütün emanetleri elinde tutan takımın geri sayımı
+  final Map<Team, double> relicT = {};
+  /// Toplu yürüyüş düzeni: 0 serbest, 1 sıkı (aynı hızda), 2 dağınık
+  int formation = 0;
+  final List<Unit> _converted = [];
   double time = 0;
   Team? winner;
   String message = '';
@@ -683,12 +878,64 @@ class Game {
     final c = civOf(u.team);
     var m = 1.0;
     if (c == Civ.steppe &&
-        (u.kind == UnitKind.horseman || u.kind == UnitKind.scout)) {
+        isCavalry(u.kind)) {
       m = 1.25;
     }
     if (c == Civ.smith && isSoldier(u.kind)) m = 1.1;
     u.hp *= m;
     u.maxHp *= m;
+  }
+
+  /// Birim yükseltmelerinden gelen can çarpanı
+  double _techHp(Tech k, UnitKind u) {
+    final l = lineUps[k];
+    if (l != null) return l.unit == u ? l.hp : 1;
+    if (k == Tech.eliteUnique && isUnique(u)) return 1.25;
+    if (k == Tech.sanctity && u == UnitKind.priest) return 1.5;
+    return 1;
+  }
+
+  double _techBuildHp(Tech k, BuildKind b) {
+    if (k == Tech.masonry && b != BuildKind.farm) return 1.2;
+    if (k == Tech.guardTower && b == BuildKind.tower) return 1.4;
+    return 1;
+  }
+
+  /// Birimin yükseltmelere göre güncel adı (Okçu → Arbaletli)
+  String unitName(Team t, UnitKind k) {
+    var n = unitStats[k]!.name;
+    final ts = fac[t]?.techs;
+    if (ts == null) return n;
+    for (final e in lineUps.entries) {
+      if (e.value.unit == k && ts.contains(e.key)) n = e.value.name;
+    }
+    if (isUnique(k) && ts.contains(Tech.eliteUnique)) n = 'Seçkin $n';
+    return n;
+  }
+
+  /// Bu takımın bu binada yetiştirebileceği birimler
+  List<UnitKind> trainList(Team t, BuildKind k) => trainsAt(k)
+      .where((u) => !isUnique(u) || uniqueUnit[civOf(t)] == u)
+      .toList();
+
+  int score(Team t) {
+    final f = fac[t];
+    if (f == null) return 0;
+    var r = 0;
+    for (final e in ents.values) {
+      if (e is Building && e.team == t) r += e.relics;
+    }
+    return (f.gathered * 0.1 + f.kills * 20 + f.razed * 40 + f.age * 100 +
+            f.techs.length * 25 + f.pop * 5 + r * 50)
+        .round();
+  }
+
+  int relicsOf(Team t) {
+    var r = 0;
+    for (final e in ents.values) {
+      if (e is Building && !e.dead && e.team == t) r += e.relics;
+    }
+    return r;
   }
 
   void _applyCivBuilding(Building b) {
@@ -709,10 +956,12 @@ class Game {
   double civSpeed(Unit u) {
     final c = civOf(u.team);
     if (c == Civ.steppe &&
-        (u.kind == UnitKind.horseman || u.kind == UnitKind.scout)) {
+        isCavalry(u.kind)) {
       return 1.1;
     }
     if (c == Civ.river && u.kind == UnitKind.villager) return 1.1;
+    if (u.kind == UnitKind.priest && hasTech(u.team, Tech.fervor)) return 1.2;
+    if (u.kind == UnitKind.tradeCart && hasTech(u.team, Tech.caravan)) return 1.4;
     return 1;
   }
 
@@ -746,7 +995,34 @@ class Game {
         'hx': e.homeX,
         'hy': e.homeY,
         'fc': e.face,
+        ..._extra(e),
       };
+
+  static Map<String, dynamic> _extra(Unit e) => {
+        if (e.stance != 0) 'sn': e.stance,
+        if (e.relic) 'rl': true,
+        if (e.faith < 1) 'fa': e.faith,
+        if (e.patrol) 'pt': [e.patX, e.patY],
+        if (e.tradeA >= 0) 'ta': [e.tradeA, e.tradeB],
+      };
+
+  static void _readExtra(Unit u, Map<String, dynamic> m) {
+    u.stance = (m['sn'] as int?) ?? 0;
+    u.relic = (m['rl'] as bool?) ?? false;
+    final fa = m['fa'];
+    if (fa is num) u.faith = fa.toDouble();
+    final pt = m['pt'];
+    if (pt is List) {
+      u.patrol = true;
+      u.patX = _n(pt[0]);
+      u.patY = _n(pt[1]);
+    }
+    final ta = m['ta'];
+    if (ta is List) {
+      u.tradeA = ta[0] as int;
+      u.tradeB = ta[1] as int;
+    }
+  }
 
   static Unit _unitFromJson(Map<String, dynamic> m) {
     final k = UnitKind.values[m['k'] as int];
@@ -764,6 +1040,7 @@ class Game {
     u.homeX = _n(m['hx']);
     u.homeY = _n(m['hy']);
     u.face = _n(m['fc']);
+    _readExtra(u, m);
     return u;
   }
 
@@ -792,7 +1069,10 @@ class Game {
           'hx': e.homeX,
           'hy': e.homeY,
           'fc': e.face,
+          ..._extra(e),
         });
+      } else if (e is Relic) {
+        list.add({'t': 'k', 'id': e.id, 'x': e.x, 'y': e.y});
       } else if (e is Building) {
         list.add({
           't': 'b',
@@ -812,6 +1092,7 @@ class Game {
           'rt': e.rallyTarget,
           'al': e.alarm,
           'lk': e.locked,
+          'rq': e.relics,
           'gr': [for (final u in e.garrison) _unitJson(u)],
           'q': [
             for (final j in e.queue)
@@ -865,6 +1146,8 @@ class Game {
             's': _bots[t]?.stone ?? 0,
           }
       ],
+      'fo': formation,
+      'rt': {for (final e in relicT.entries) '${e.key.index}': e.value},
       'wt': {for (final e in wonderT.entries) '${e.key.index}': e.value},
       'e': list,
     };
@@ -917,6 +1200,13 @@ class Game {
         g.wonderT[Team.values[int.parse(e.key as String)]] = _n(e.value);
       }
     }
+    g.formation = (j['fo'] as int?) ?? 0;
+    final rt = j['rt'];
+    if (rt is Map) {
+      for (final e in rt.entries) {
+        g.relicT[Team.values[int.parse(e.key as String)]] = _n(e.value);
+      }
+    }
     final ex = j['ex'] as String;
     final eon = sqrt(ex.length).round();
     for (var i = 0; i < ex.length; i++) {
@@ -943,7 +1233,11 @@ class Game {
           u.homeX = _n(m['hx']);
           u.homeY = _n(m['hy']);
           u.face = _n(m['fc']);
+          _readExtra(u, m);
           g.ents[id] = u;
+          break;
+        case 'k':
+          g.ents[id] = Relic(id, _n(m['x']), _n(m['y']));
           break;
         case 'b':
           final k = BuildKind.values[m['k'] as int];
@@ -958,6 +1252,7 @@ class Game {
           b.rallyTarget = m['rt'] as int;
           b.alarm = (m['al'] as bool?) ?? false;
           b.locked = (m['lk'] as bool?) ?? false;
+          b.relics = (m['rq'] as int?) ?? 0;
           final gr = m['gr'];
           if (gr is List) {
             for (final gu in gr) {
@@ -1137,6 +1432,22 @@ class Game {
     for (var i = 0; i < sc(rich ? 10 : 6); i++) {
       final p = _randomFarPoint();
       _cluster(ResType.gold, p.x, p.y, 3 + rng.nextInt(3), 50);
+    }
+    _placeRelics(worldW < 2300 ? 3 : (worldW < 3000 ? 4 : 5));
+  }
+
+  void _placeRelics(int n) {
+    final put = <Relic>[];
+    for (var tries = 0; tries < 400 && put.length < n; tries++) {
+      final p = _randomFarPoint();
+      final gap = tries < 250 ? 420.0 : 200.0;
+      if (_nearBase(p.x, p.y, tries < 250 ? 620 : 430)) continue;
+      if (p.x < 80 || p.y < 80 || p.x > worldW - 80 || p.y > worldH - 80) continue;
+      if (_resBlocked(p.x, p.y) || nearSolid(p.x, p.y, 40)) continue;
+      if (put.any((r) => _d(r.x, r.y, p.x, p.y) < gap)) continue;
+      final r = Relic(_nextId++, p.x, p.y);
+      ents[r.id] = r;
+      put.add(r);
     }
   }
 
@@ -1421,7 +1732,14 @@ class Game {
     }
     u.homeX = x;
     u.homeY = y;
-    if (fac.isNotEmpty && team != Team.nature) _applyCivHp(u);
+    if (fac.isNotEmpty && team != Team.nature) {
+      _applyCivHp(u);
+      for (final k in fac[team]?.techs ?? const <Tech>{}) {
+        final m = _techHp(k, kind);
+        u.hp *= m;
+        u.maxHp *= m;
+      }
+    }
     ents[u.id] = u;
     return u;
   }
@@ -1432,7 +1750,14 @@ class Game {
     final b = Building(_nextId++, team, kind, x, y, s.hp, s.size / 2, built);
     if (!built) b.hp = max(1.0, s.hp * 0.1);
     if (built) b.progress = 1;
-    if (fac.isNotEmpty) _applyCivBuilding(b);
+    if (fac.isNotEmpty) {
+      _applyCivBuilding(b);
+      for (final k in fac[team]?.techs ?? const <Tech>{}) {
+        final m = _techBuildHp(k, kind);
+        b.hp *= m;
+        b.maxHp *= m;
+      }
+    }
     ents[b.id] = b;
     return b;
   }
@@ -1484,11 +1809,23 @@ class Game {
     } else if (e is Building) {
       e.amount -= a;
       if (e.amount <= 0) {
-        e.amount = 0;
-        e.hp = 0;
+        final f = fac[e.team];
+        final cost = buildStats[BuildKind.farm]!.wood;
+        if (f != null && f.autoFarm && f.wood >= cost) {
+          f.wood -= cost;
+          e.amount = farmFood(e.team);
+        } else {
+          e.amount = 0;
+          e.hp = 0;
+        }
       }
     }
   }
+
+  double farmFood(Team t) =>
+      600.0 +
+      (hasTech(t, Tech.horseCollar) ? 150 : 0) +
+      (hasTech(t, Tech.heavyPlow) ? 200 : 0);
 
   Entity? _nearestResourceAt(
       Team team, ResType t, double x, double y, double maxD) {
@@ -1547,7 +1884,7 @@ class Game {
       if (e.team == Team.nature && !(e is Unit && e.kind == UnitKind.wolf)) {
         continue;
       }
-      if ((u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet) && e is! Building) continue;
+      if (onlyBuildings(u.kind) && e is! Building) continue;
       final d = _dist(u, e) - e.radius + (e is Building ? 30 : 0);
       if (d < bd) {
         bd = d;
@@ -1582,6 +1919,8 @@ class Game {
   // ------------------------------------------------------------ emirler
 
   void orderMove(Unit u, double x, double y) {
+    u.patrol = false;
+    u.cap = 0;
     u.autoT = false;
     u.hasWp = false;
     u.path = const [];
@@ -1597,6 +1936,8 @@ class Game {
   }
 
   void orderAttackMove(Unit u, double x, double y) {
+    u.patrol = false;
+    u.cap = 0;
     u.autoT = false;
     u.hasWp = false;
     u.path = const [];
@@ -1612,16 +1953,204 @@ class Game {
   }
 
   void orderAttack(Unit u, Entity t) {
+    u.patrol = false;
+    u.cap = 0;
     u.hasWp = false;
     u.path = const [];
-    if (u.kind == UnitKind.priest) return;
+    if (u.kind == UnitKind.priest) {
+      if (t is! Unit || !canConvert(t) || !hostile(t.team, u.team)) return;
+      if (u.relic) return;
+      u.convT = 0;
+    }
+    if (u.kind == UnitKind.tradeCart) return;
     u.state = UState.attack;
     u.targetId = t.id;
     u.hasDest = false;
     u.autoT = false;
   }
 
+  /// İkna edilebilir mi? (kuşatma araçları, gemiler ve hayvanlar edilemez)
+  bool canConvert(Unit t) =>
+      !isAnimal(t.kind) &&
+      !isSiege(t.kind) &&
+      !isNaval(t.kind) &&
+      t.kind != UnitKind.tradeCart;
+
+  void orderPatrol(Unit u, double x, double y) {
+    final sx = u.x, sy = u.y;
+    orderAttackMove(u, x, y);
+    if (u.kind == UnitKind.priest) return;
+    u.patrol = true;
+    u.patX = sx;
+    u.patY = sy;
+  }
+
+  /// Din Adamı emaneti almaya ya da taşıdığını İbadethane'ye götürmeye gider.
+  String? orderRelic(Unit u, Entity t) {
+    if (u.kind != UnitKind.priest) return 'Emaneti sadece Din Adamı taşır';
+    if (t is Building && !u.relic) return 'Taşıdığı emanet yok';
+    if (t is Relic && u.relic) return 'Zaten bir emanet taşıyor';
+    u.patrol = false;
+    u.cap = 0;
+    u.hasWp = false;
+    u.path = const [];
+    u.hasDest = false;
+    u.autoT = false;
+    u.state = UState.relic;
+    u.targetId = t.id;
+    return null;
+  }
+
+  Building? _nearestOwn(Unit u, BuildKind k, {int not = -1}) {
+    Building? best;
+    var bd = 1e9;
+    for (final e in ents.values) {
+      if (e is Building && !e.dead && e.built && e.team == u.team && e.kind == k && e.id != not) {
+        final d = _dist(u, e);
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+    }
+    return best;
+  }
+
+  void _relicStep(Unit u, double dt) {
+    if (!u.relic) {
+      final r = ents[u.targetId];
+      if (r is! Relic) {
+        u.state = UState.idle;
+        return;
+      }
+      if (_moveToward(u, r.x, r.y, dt, r.radius + u.radius + 4)) {
+        ents.remove(r.id);
+        u.relic = true;
+        u.hasWp = false;
+        u.path = const [];
+        sound('coin', u.x, u.y);
+        final t = _nearestOwn(u, BuildKind.temple);
+        if (u.team == Team.player) {
+          say(t == null
+              ? 'Emanet alındı! Götürmek için İbadethane kur'
+              : 'Emanet alındı, İbadethane\'ye götürülüyor');
+        }
+        if (t == null) {
+          u.state = UState.idle;
+        } else {
+          u.targetId = t.id;
+        }
+      }
+      return;
+    }
+    var t = ents[u.targetId];
+    if (t is! Building || t.dead || t.team != u.team || t.kind != BuildKind.temple) {
+      t = _nearestOwn(u, BuildKind.temple);
+      if (t == null) {
+        u.state = UState.idle;
+        return;
+      }
+      u.targetId = t.id;
+    }
+    if (_moveToward(u, t.x, t.y, dt, t.radius + u.radius + 4)) {
+      u.relic = false;
+      (t as Building).relics++;
+      u.state = UState.idle;
+      if (u.team == Team.player) {
+        sound('tech');
+        say('Emanet yerleştirildi: sürekli altın kazandıracak');
+      }
+    }
+  }
+
+  void _dropRelics(double x, double y, int n) {
+    for (var i = 0; i < n; i++) {
+      final a = i * 2.4;
+      final r = Relic(_nextId++, (x + cos(a) * 14 * i).clamp(20.0, worldW - 20).toDouble(),
+          (y + sin(a) * 14 * i).clamp(20.0, worldH - 20).toDouble());
+      ents[r.id] = r;
+    }
+  }
+
+  /// Ticaret Arabası: kendi Pazar'ı ile hedef Pazar arasında gidip gelir.
+  String? orderTrade(Unit u, [Building? to]) {
+    if (u.kind != UnitKind.tradeCart) return null;
+    var a = _nearestOwn(u, BuildKind.market);
+    if (a == null) return 'Önce Pazar kur';
+    var b = to;
+    if (b == null) {
+      var bd = 0.0;
+      for (final e in ents.values) {
+        if (e is Building && !e.dead && e.built && e.kind == BuildKind.market &&
+            e.team == u.team && e.id != a.id) {
+          final d = _dist(a, e);
+          if (d > bd) {
+            bd = d;
+            b = e;
+          }
+        }
+      }
+    }
+    if (b != null && b.id == a.id) {
+      // kendi Pazar'ına dokunuldu: ticaret buradan en uzaktaki öbür Pazar'a
+      final c = _nearestOwn(u, BuildKind.market, not: b.id);
+      if (c == null) b = null;
+      if (c != null) a = c;
+    }
+    if (b == null) {
+      return 'Ticaret için ikinci bir Pazar gerek: uzağa bir Pazar daha kur ya da karşı kabilenin Pazar\'ına dokun';
+    }
+    u.patrol = false;
+    u.cap = 0;
+    u.hasWp = false;
+    u.path = const [];
+    u.tradeA = a.id;
+    u.tradeB = b.id;
+    u.cargo = 0;
+    u.cargoType = ResType.gold;
+    u.targetId = b.id;
+    u.state = UState.trade;
+    return null;
+  }
+
+  double tradeGold(double d) => d * 0.02 * (0.6 + d / 2000);
+
+  void _tradeStep(Unit u, double dt) {
+    final m = ents[u.targetId];
+    if (m is! Building || m.dead) {
+      u.state = UState.idle;
+      if (orderTrade(u) != null) u.tradeA = -1;
+      return;
+    }
+    if (!_moveToward(u, m.x, m.y, dt, m.radius + u.radius + 4)) return;
+    u.hasWp = false;
+    u.path = const [];
+    if (m.id == u.tradeB) {
+      final a = ents[u.tradeA];
+      if (a is! Building || a.dead) {
+        u.state = UState.idle;
+        orderTrade(u);
+        return;
+      }
+      u.cargo = tradeGold(_dist(a, m));
+      u.targetId = a.id;
+    } else {
+      final f = fac[u.team]!;
+      final g = u.cargo;
+      f.gold += g;
+      f.gathered += g;
+      u.cargo = 0;
+      u.targetId = u.tradeB;
+      if (u.team == Team.player && g >= 1) {
+        sound('coin', u.x, u.y);
+        floats.add(FloatText(m.x, m.y - 30, '+${g.round()}🪙', 0xFFFFD54F));
+      }
+    }
+  }
+
   void orderGather(Unit u, Entity r) {
+    u.patrol = false;
+    u.cap = 0;
     u.hasWp = false;
     u.path = const [];
     final t = resTypeOf(r);
@@ -1634,6 +2163,8 @@ class Game {
   }
 
   void orderBuild(Unit u, Building b) {
+    u.patrol = false;
+    u.cap = 0;
     u.hasWp = false;
     u.path = const [];
     u.targetId = b.id;
@@ -1650,6 +2181,7 @@ class Game {
     if (!trainsAt(b.kind).contains(k)) {
       return '${s.name}: ${buildStats[trainBuilding(k)]!.name} binasında yetişir';
     }
+    if (isUnique(k) && uniqueUnit[f.civ] != k) return 'Bu birim başka medeniyete özel';
     if (f.age < s.minAge) return '${ageNames[s.minAge]} gerekli';
     if (f.food < s.food) return 'Yeterli yiyecek yok';
     if (f.wood < s.wood) return 'Yeterli odun yok';
@@ -1660,7 +2192,8 @@ class Game {
     f.wood -= s.wood;
     f.gold -= s.gold;
     f.pop++;
-    b.queue.add(Job(k, false, s.trainTime * f.trainMul));
+    final fast = isSoldier(k) && f.techs.contains(Tech.conscription) ? 0.75 : 1.0;
+    b.queue.add(Job(k, false, s.trainTime * f.trainMul * fast));
     return null;
   }
 
@@ -1669,8 +2202,12 @@ class Game {
     final ti = techInfo[k]!;
     if (!b.built || b.kind != ti.at) return '${buildStats[ti.at]!.name} gerekli';
     if (f.techs.contains(k)) return 'Zaten geliştirildi';
-    for (final j in b.queue) {
-      if (j.tech == k) return 'Zaten araştırılıyor';
+    final rq = techReq[k];
+    if (rq != null && !f.techs.contains(rq)) return 'Önce ${techInfo[rq]!.name} gerekli';
+    for (final e in ents.values) {
+      if (e is Building && e.team == t && e.queue.any((j) => j.tech == k)) {
+        return 'Zaten araştırılıyor';
+      }
     }
     if (f.age < ti.minAge) return '${ageNames[ti.minAge]} gerekli';
     if (f.food < ti.food) return 'Yeterli yiyecek yok';
@@ -1685,6 +2222,8 @@ class Game {
   }
 
   void orderGarrison(Unit u, Building b) {
+    u.patrol = false;
+    u.cap = 0;
     u.hasWp = false;
     u.path = const [];
     u.state = UState.garrison;
@@ -2199,6 +2738,10 @@ class Game {
       }
     }
     _toGarrison.clear();
+    for (final u in _converted) {
+      ents[u.id] = u;
+    }
+    _converted.clear();
     if (_horn > 0) _horn -= dt;
     if (_gateHint > 0) _gateHint -= dt;
     _separate(dt);
@@ -2220,6 +2763,7 @@ class Game {
       d.life -= dt;
     }
     decals.removeWhere((d) => d.life <= 0);
+    _relicTick(dt);
     // anıt geri sayımı
     for (final t in [Team.player, ...bots]) {
       final w = findBuilding(t, BuildKind.wonder);
@@ -2271,7 +2815,7 @@ class Game {
             e.kind != UnitKind.deer &&
             e.kind != UnitKind.sheep &&
             decals.length < 120) {
-          decals.add(Decal(e.x, e.y, 0, e.team.index, e.kind == UnitKind.ram || e.kind == UnitKind.trebuchet ? 2 : 1, 10));
+          decals.add(Decal(e.x, e.y, 0, e.team.index, isSiege(e.kind) || e.kind == UnitKind.tradeCart ? 2 : 1, 10));
         }
         final hitBy = e.lastHit;
         final other = hitBy != null && hitBy != e.team ? fac[hitBy] : null;
@@ -2300,12 +2844,57 @@ class Game {
       }
     }
     for (final id in deadIds) {
-      ents.remove(id);
+      final e = ents.remove(id);
+      if (e is Building) {
+        // içeridekiler dışarı çıkar, emanetler yere düşer
+        if (e.garrison.isNotEmpty) ungarrison(e);
+        if (e.relics > 0) _dropRelics(e.x, e.y, e.relics);
+      } else if (e is Unit && e.relic) {
+        _dropRelics(e.x, e.y, 1);
+      }
     }
     if (findBuilding(Team.player, BuildKind.hearth) == null) {
       winner = Team.enemy;
     } else if (bots.every((t) => findBuilding(t, BuildKind.hearth) == null)) {
       winner = Team.player;
+    }
+  }
+
+  static int garrisonCap(BuildKind k) =>
+      k == BuildKind.castle ? 20 : (k == BuildKind.tower ? 5 : (k == BuildKind.hearth ? 15 : 0));
+
+  void _relicTick(double dt) {
+    var total = 0;
+    final by = <Team, int>{};
+    for (final e in ents.values) {
+      if (e is Relic) total++;
+      if (e is Unit && e.relic) total++;
+      if (e is Building && !e.dead && e.relics > 0) {
+        total += e.relics;
+        by[e.team] = (by[e.team] ?? 0) + e.relics;
+      }
+    }
+    for (final e in by.entries) {
+      final f = fac[e.key];
+      if (f != null) {
+        f.gold += e.value * 0.5 * dt;
+        f.gathered += e.value * 0.5 * dt;
+      }
+    }
+    for (final t in [Team.player, ...bots]) {
+      if (total >= 3 && by[t] == total) {
+        final before = relicT[t] ?? 0;
+        relicT[t] = before + dt;
+        if (before == 0) {
+          sound('horn');
+          say(t == Team.player
+              ? 'Bütün emanetler sende! 5 dakika korursan kazanırsın'
+              : '${teamName(t)} bütün emanetleri topladı! 5 dakikada İbadethane\'sini yık');
+        }
+        if (relicT[t]! >= relicWin) winner = t;
+      } else {
+        relicT.remove(t);
+      }
     }
   }
 
@@ -2329,7 +2918,7 @@ class Game {
       }
     }
     for (final f in fac.values) {
-      if (f.popCap > 60) f.popCap = 60;
+      if (f.popCap > popMax) f.popCap = popMax;
     }
   }
 
@@ -2778,6 +3367,9 @@ class Game {
 
   void _updateBuilding(Building b, double dt) {
     if (!b.built) return;
+    for (final u in b.garrison) {
+      if (u.hp < u.maxHp) u.hp = min(u.maxHp, u.hp + 1.5 * dt);
+    }
     if (b.kind == BuildKind.temple) {
       b.cooldown -= dt;
       if (b.cooldown <= 0) {
@@ -2786,7 +3378,7 @@ class Game {
           if (e is Unit &&
               !e.dead &&
               e.team == b.team &&
-              e.kind != UnitKind.ram &&
+              !isSiege(e.kind) &&
               e.hp < e.maxHp &&
               _d(b.x, b.y, e.x, e.y) <= templeRange) {
             e.hp = min(e.maxHp, e.hp + 4);
@@ -2813,10 +3405,10 @@ class Game {
         if (targets.isNotEmpty) {
           targets.sort((a, c) =>
               _d(b.x, b.y, a.x, a.y).compareTo(_d(b.x, b.y, c.x, c.y)));
-          final n = castle ? 5 : min(8, 1 + b.garrison.length ~/ 2);
+          final n = castle ? 5 + b.garrison.length ~/ 3 : min(8, 1 + b.garrison.length ~/ 2);
           for (var i = 0; i < n; i++) {
             final tg = targets[i % targets.length];
-            tg.hp -= castle ? 6 : 4;
+            tg.hp -= (castle ? 6 : 4) * _pierce(tg.kind);
             tg.lastHit = b.team;
             tg.hitT = 0.2;
             projs.add(Proj(b.x + (i - n / 2) * 5, b.y - 30, tg.x, tg.y, 0.35));
@@ -2830,7 +3422,8 @@ class Game {
       b.cooldown = max(0.0, b.cooldown - dt);
       if (b.cooldown <= 0) {
         Unit? target;
-        var bd = 230.0;
+        final bal = hasTech(b.team, Tech.ballistics);
+        var bd = bal ? 250.0 : 230.0;
         for (final e in ents.values) {
           if (e is Unit && !e.dead && !allied(e.team, b.team) && e.kind != UnitKind.sheep &&
               (e.team != Team.nature || e.kind == UnitKind.wolf)) {
@@ -2842,10 +3435,15 @@ class Game {
           }
         }
         if (target != null) {
-          target.hp -= 11;
+          final arrows = 1 + b.garrison.length ~/ 2;
+          var dm = 11.0 + (bal ? 1 : 0);
+          if (hasTech(b.team, Tech.guardTower)) dm *= 1.6;
+          target.hp -= dm * arrows * _pierce(target.kind);
           target.lastHit = b.team;
           target.hitT = 0.2;
-          projs.add(Proj(b.x, b.y - 30, target.x, target.y, 0.3));
+          for (var i = 0; i < arrows; i++) {
+            projs.add(Proj(b.x + (i - (arrows - 1) / 2) * 5, b.y - 30, target.x, target.y, 0.3));
+          }
           b.cooldown = 1.4;
         }
       }
@@ -2867,6 +3465,23 @@ class Game {
         } else if (j.tech != null) {
           final f = fac[b.team]!;
           f.techs.add(j.tech!);
+          for (final e in ents.values) {
+            if (e.team != b.team) continue;
+            if (e is Unit) {
+              final m = _techHp(j.tech!, e.kind);
+              e.hp *= m;
+              e.maxHp *= m;
+            } else if (e is Building) {
+              final m = _techBuildHp(j.tech!, e.kind);
+              e.hp *= m;
+              e.maxHp *= m;
+              for (final g in e.garrison) {
+                final gm = _techHp(j.tech!, g.kind);
+                g.hp *= gm;
+                g.maxHp *= gm;
+              }
+            }
+          }
           if (j.tech == Tech.loom) {
             for (final e in ents.values) {
               if (e is Unit && e.team == b.team && e.kind == UnitKind.villager) {
@@ -2912,8 +3527,14 @@ class Game {
             final fish = nearestFish(u.x, u.y, 1500);
             if (fish != null) orderGather(u, fish);
           }
+          if (u.kind == UnitKind.tradeCart) {
+            final e = orderTrade(u);
+            if (e != null && u.team == Team.player) say(e);
+          }
           final rt = b.hasRally ? ents[b.rallyTarget] : null;
-          if (b.hasRally &&
+          if (u.state == UState.trade) {
+            // araba yola çıktı
+          } else if (b.hasRally &&
               u.kind == UnitKind.villager &&
               rt != null &&
               !rt.dead &&
@@ -2942,8 +3563,14 @@ class Game {
     for (final u in us) {
       maxR = max(maxR, u.radius);
     }
-    final gap = max(26.0, maxR * 2 + 4);
-    final cols = max(1, sqrt(n).ceil());
+    final form = us.first.team == Team.player ? formation : 0;
+    var gap = max(26.0, maxR * 2 + 4);
+    if (form == 2) gap *= 2.1;
+    final cols = max(1, form == 1 ? (sqrt(n) * 1.6).ceil() : sqrt(n).ceil());
+    var slow = 1e9;
+    for (final u in us) {
+      slow = min(slow, unitStats[u.kind]!.speed * civSpeed(u));
+    }
     // büyük birimler ortaya
     final sorted = [...us]..sort((a, b) => b.radius.compareTo(a.radius));
     final slots = <Offset2>[];
@@ -2984,6 +3611,7 @@ class Game {
         orderAttackMove(u, p.x, p.y);
       } else {
         orderMove(u, p.x, p.y);
+        if (form == 1 && n > 1) u.cap = slow;
       }
     }
   }
@@ -3054,7 +3682,9 @@ class Game {
     final dx = tx - u.x, dy = ty - u.y;
     final d = sqrt(dx * dx + dy * dy);
     if (d <= stop) return true;
-    var s = unitStats[u.kind]!.speed * dt * civSpeed(u);
+    var s = unitStats[u.kind]!.speed * civSpeed(u);
+    if (u.cap > 0 && u.state == UState.move) s = min(s, u.cap);
+    s *= dt;
     if (u.kind == UnitKind.villager && hasTech(u.team, Tech.wheelbarrow)) {
       s *= 1.1;
     }
@@ -3075,7 +3705,12 @@ class Game {
       _animal(u, dt);
       return;
     }
-    if (u.kind == UnitKind.priest) _priestHeal(u);
+    if (u.kind == UnitKind.priest) {
+      if (u.faith < 1) {
+        u.faith = min(1.0, u.faith + dt / (hasTech(u.team, Tech.illumination) ? 18 : 36));
+      }
+      if (u.state != UState.attack) _priestHeal(u);
+    }
     switch (u.state) {
       case UState.idle:
         _idle(u, dt);
@@ -3098,6 +3733,12 @@ class Game {
       case UState.attackMove:
         _attackMove(u, dt);
         break;
+      case UState.relic:
+        _relicStep(u, dt);
+        break;
+      case UState.trade:
+        _tradeStep(u, dt);
+        break;
       case UState.garrison:
         final b = ents[u.targetId];
         if (b is! Building || b.dead || !b.built || b.team != u.team) {
@@ -3105,7 +3746,7 @@ class Game {
           break;
         }
         if (_moveToward(u, b.x, b.y, dt, b.radius + u.radius + 2)) {
-          if (b.garrison.length < 15) {
+          if (b.garrison.length < garrisonCap(b.kind)) {
             _toGarrison.add(u);
           } else {
             u.state = UState.idle;
@@ -3207,7 +3848,7 @@ class Game {
       if (e is! Unit ||
           e.dead ||
           e.team != u.team ||
-          e.kind == UnitKind.ram ||
+          isSiege(e.kind) ||
           e.hp >= e.maxHp) {
         continue;
       }
@@ -3231,12 +3872,19 @@ class Game {
   }
 
   void _idle(Unit u, double dt) {
-    if (u.kind == UnitKind.villager || u.kind == UnitKind.priest || u.kind == UnitKind.fishShip) return;
+    if (u.kind == UnitKind.villager ||
+        u.kind == UnitKind.priest ||
+        u.kind == UnitKind.tradeCart ||
+        u.kind == UnitKind.fishShip ||
+        u.stance == 3) {
+      return;
+    }
     u.scan -= dt;
     if (u.scan > 0) return;
     u.scan = 0.4;
-    final t = _nearestEnemy(u, 180);
-    if (t != null && (_dist(u, t) - t.radius <= unitStats[u.kind]!.range + 10 || !waterBetween(u.x, u.y, t.x, t.y))) {
+    final rg = unitRange(u);
+    final t = _nearestEnemy(u, u.stance == 2 ? rg + u.radius + 6 : max(180.0, rg + 10));
+    if (t != null && (_dist(u, t) - t.radius <= rg + 10 || !waterBetween(u.x, u.y, t.x, t.y))) {
       u.targetId = t.id;
       u.state = UState.attack;
       if (!isAnimal(u.kind)) {
@@ -3259,6 +3907,16 @@ class Game {
       }
     }
     if (_moveToward(u, u.destX, u.destY, dt, 30)) {
+      if (u.patrol) {
+        final px = u.destX, py = u.destY;
+        u.destX = u.patX;
+        u.destY = u.patY;
+        u.patX = px;
+        u.patY = py;
+        u.hasWp = false;
+        u.path = const [];
+        return;
+      }
       u.state = UState.idle;
       u.hasDest = false;
     }
@@ -3269,58 +3927,142 @@ class Game {
     u.state = u.hasDest ? UState.attackMove : UState.idle;
   }
 
+  double unitRange(Unit u) {
+    var r = unitStats[u.kind]!.range;
+    if ((u.kind == UnitKind.archer || u.kind == UnitKind.longbow) && civOf(u.team) == Civ.forest) r += 30;
+    if ((isRanged(u.kind) || u.kind == UnitKind.warShip) && hasTech(u.team, Tech.ballistics)) r += 20;
+    if ((u.kind == UnitKind.mangonel || u.kind == UnitKind.trebuchet) && hasTech(u.team, Tech.siegeEng)) r += 25;
+    return r;
+  }
+
+  /// Geliştirmelerle birlikte saldırı gücü
+  double unitAttack(Team t, UnitKind k) {
+    var d = unitStats[k]!.attack;
+    final ts = fac[t]?.techs;
+    if (ts == null || !isSoldier(k)) return d;
+    if (!isSiege(k)) {
+      if (ts.contains(Tech.bronzeTip)) d += 2;
+      if (ts.contains(Tech.ironSword)) d += 3;
+    }
+    if (civOf(t) == Civ.smith) d += 1;
+    for (final e in lineUps.entries) {
+      if (e.value.unit == k && ts.contains(e.key)) d += e.value.atk;
+    }
+    if (isUnique(k) && ts.contains(Tech.eliteUnique)) d += 3;
+    if ((isRanged(k) || k == UnitKind.warShip) && ts.contains(Tech.ballistics)) d += 1;
+    if (isSiege(k) && ts.contains(Tech.siegeEng)) d *= 1.25;
+    return d;
+  }
+
+  /// Birimlerin birbirine üstünlüğü (taş-kağıt-makas)
+  static double counterMul(UnitKind a, UnitKind t) {
+    if (a == UnitKind.spearman && isCavalry(t)) return 2;
+    if (a == UnitKind.skirmisher && isRanged(t)) return 3;
+    if ((a == UnitKind.horseman || a == UnitKind.scout) &&
+        (isRanged(t) || t == UnitKind.priest || isSiege(t))) {
+      return 1.5;
+    }
+    if ((a == UnitKind.archer || a == UnitKind.longbow || a == UnitKind.horseArcher)) {
+      if (t == UnitKind.spearman) return 1.5;
+      if (t == UnitKind.swordsman || t == UnitKind.hammerer) return 1.25;
+    }
+    if (a == UnitKind.swordsman && (t == UnitKind.spearman || t == UnitKind.skirmisher)) return 1.4;
+    if (a == UnitKind.raider && (isRanged(t) || t == UnitKind.villager)) return 1.35;
+    if (a == UnitKind.hammerer && (t == UnitKind.guard || t == UnitKind.rockGuard || t == UnitKind.horseman)) return 1.5;
+    if (!isRanged(a) && !isSiege(a) && isSoldier(a) && isSiege(t)) return 1.5;
+    return 1;
+  }
+
+  /// Oka karşı zırh
+  static double _pierce(UnitKind t) {
+    if (t == UnitKind.ram) return 0.3;
+    if (t == UnitKind.rockGuard) return 0.5;
+    if (t == UnitKind.skirmisher) return 0.6;
+    if (t == UnitKind.guard || t == UnitKind.horseman) return 0.85;
+    return 1;
+  }
+
+  void _convert(Unit u, Unit t, double dt) {
+    final d = _dist(u, t) - t.radius;
+    if (d > 150) {
+      u.convT = 0;
+      _moveToward(u, t.x, t.y, dt, 140);
+      return;
+    }
+    if ((t.x - u.x).abs() > 1) u.face = t.x > u.x ? 1 : -1;
+    if (u.faith < 1) return; // inanç dolana kadar bekler
+    u.working = true;
+    final before = u.convT;
+    u.convT += dt;
+    if ((before * 2).floor() != (u.convT * 2).floor()) beams.add(Beam(u.id, t.id, true));
+    if (u.convT < 4) return;
+    if (before.floor() == u.convT.floor()) return;
+    if (u.convT < 9 && rng.nextDouble() > 0.28) return;
+    // taraf değiştirir: yeni kimlikle yeniden doğar
+    u.convT = 0;
+    u.faith = 0;
+    final n = Unit(_nextId++, u.team, t.kind, t.x, t.y, t.maxHp, t.radius)
+      ..hp = t.hp
+      ..face = t.face
+      ..homeX = t.x
+      ..homeY = t.y
+      ..relic = t.relic;
+    if (t.team == Team.player) {
+      say('${unitName(t.team, t.kind)} karşı tarafa geçti!');
+      sound('horn');
+    } else if (u.team == Team.player) {
+      say('${unitName(t.team, t.kind)} artık senin safında!');
+      sound('tech');
+    }
+    t.relic = false;
+    ents.remove(t.id);
+    t.hp = 0;
+    _converted.add(n);
+    _afterTarget(u);
+  }
+
   void _attack(Unit u, double dt) {
     final t = ents[u.targetId];
     if (t == null ||
         t.dead ||
         (allied(t.team, u.team) && !(t is Unit && t.kind == UnitKind.sheep)) ||
         (t is! Unit && t is! Building) ||
-        ((u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet) && t is! Building)) {
+        (onlyBuildings(u.kind) && t is! Building)) {
       _afterTarget(u);
       return;
     }
-    if (u.autoT && _d(u.x, u.y, u.homeX, u.homeY) > 380) {
+    if (u.autoT && _d(u.x, u.y, u.homeX, u.homeY) > (u.stance == 1 ? 170 : 380)) {
       // kovalamayı bırak, bekleme yerine dön
       u.autoT = false;
       orderMove(u, u.homeX, u.homeY);
       return;
     }
+    if (u.kind == UnitKind.priest) {
+      if (t is! Unit || !canConvert(t)) {
+        _afterTarget(u);
+      } else {
+        _convert(u, t, dt);
+      }
+      return;
+    }
     final s = unitStats[u.kind]!;
-    final range = s.range +
-        (u.kind == UnitKind.archer && civOf(u.team) == Civ.forest ? 30 : 0);
+    final range = unitRange(u);
     final d = _dist(u, t) - t.radius - u.radius;
     if (d > range) {
+      if (u.autoT && u.stance == 2) {
+        _afterTarget(u);
+        return;
+      }
       _moveToward(u, t.x, t.y, dt, t.radius + u.radius + max(4.0, range - 6));
       return;
     }
     u.working = true;
     if ((t.x - u.x).abs() > 1) u.face = t.x > u.x ? 1 : -1;
     if (u.cooldown <= 0) {
-      var dmg = s.attack;
-      if (isSoldier(u.kind) &&
-          u.kind != UnitKind.ram &&
-          hasTech(u.team, Tech.bronzeTip)) {
-        dmg += 2;
-      }
-      if (isSoldier(u.kind) &&
-          u.kind != UnitKind.ram &&
-          u.kind != UnitKind.trebuchet &&
-          hasTech(u.team, Tech.ironSword)) {
-        dmg += 3;
-      }
-      if (isSoldier(u.kind) && civOf(u.team) == Civ.smith) dmg += 1;
+      var dmg = unitAttack(u.team, u.kind);
       if (t is Unit) {
-        if (u.kind == UnitKind.spearman &&
-            (t.kind == UnitKind.horseman || t.kind == UnitKind.scout)) {
-          dmg *= 2;
-        }
-        if ((u.kind == UnitKind.horseman || u.kind == UnitKind.scout) &&
-            (t.kind == UnitKind.archer || t.kind == UnitKind.priest)) {
-          dmg *= 1.5;
-        }
-        if (u.kind == UnitKind.archer && t.kind == UnitKind.spearman) {
-          dmg *= 1.5;
-        }
+        dmg *= counterMul(u.kind, t.kind);
+        if (isRanged(u.kind) || u.kind == UnitKind.warShip) dmg *= _pierce(t.kind);
         if (t.kind == UnitKind.sheep && u.kind == UnitKind.villager) dmg *= 3;
         if (u.kind == UnitKind.wolf &&
             (t.kind == UnitKind.scout || t.kind == UnitKind.horseman)) {
@@ -3338,18 +4080,38 @@ class Game {
       if (t is Building) {
         if (u.kind == UnitKind.villager) {
           dmg *= 0.3;
-        } else if (u.kind == UnitKind.archer) {
+        } else if (isRanged(u.kind)) {
           dmg *= 0.4;
         } else if (u.kind == UnitKind.horseman) {
           dmg *= 0.6;
-        } else if (u.kind != UnitKind.ram && u.kind != UnitKind.trebuchet) {
+        } else if (u.kind == UnitKind.rockGuard) {
+          dmg *= 1.6;
+        } else if (u.kind == UnitKind.swordsman) {
+          dmg *= 1.1;
+        } else if (!isSiege(u.kind)) {
           dmg *= 0.8;
         }
       }
       t.hp -= dmg;
       t.lastHit = u.team;
       t.hitT = 0.2;
-      if (u.kind == UnitKind.trebuchet) {
+      if (u.kind == UnitKind.mangonel) {
+        // alan hasarı: hedefin çevresindeki düşmanlar da etkilenir
+        for (final e in ents.values) {
+          if (e.id == t.id || e.dead || !hostile(e.team, u.team)) continue;
+          if (e is! Unit && e is! Building) continue;
+          final dd = _dist(e, t) - e.radius;
+          if (dd < 46) {
+            e.hp -= dmg * (dd < 20 ? 0.8 : 0.5);
+            e.lastHit = u.team;
+            e.hitT = 0.2;
+          }
+        }
+        for (var i = 0; i < 3; i++) {
+          projs.add(Proj(u.x, u.y - 18, t.x + (i - 1) * 14, t.y - 4 + (i % 2) * 10, 0.85));
+        }
+        sound('ram', u.x, u.y);
+      } else if (u.kind == UnitKind.trebuchet) {
         projs.add(Proj(u.x, u.y - 20, t.x, t.y - 6, 1.1));
         sound('ram', u.x, u.y);
       } else if (s.range > 60) {
@@ -3508,13 +4270,14 @@ class Game {
         sound('hammer', u.x, u.y);
       }
       final s = buildStats[b.kind]!;
-      b.progress += dt / s.buildTime;
-      b.hp = min(b.maxHp, b.hp + b.maxHp * 0.9 * dt / s.buildTime);
+      final sp = dt / s.buildTime * (hasTech(u.team, Tech.scaffold) ? 1.25 : 1);
+      b.progress += sp;
+      b.hp = min(b.maxHp, b.hp + b.maxHp * 0.9 * sp);
       if (b.progress >= 1) {
         b.progress = 1;
         b.built = true;
         b.hp = b.maxHp;
-        if (b.kind == BuildKind.farm) b.amount = 600;
+        if (b.kind == BuildKind.farm) b.amount = farmFood(b.team);
       }
     }
   }
@@ -3614,7 +4377,10 @@ class Game {
         final m = e.built ? built : pending;
         m[e.kind] = (m[e.kind] ?? 0) + 1;
         if (e.kind == BuildKind.hearth && e.built) hearth = e;
-        if ((e.kind == BuildKind.tent || e.kind == BuildKind.archery || e.kind == BuildKind.stable) &&
+        if ((e.kind == BuildKind.tent ||
+                e.kind == BuildKind.archery ||
+                e.kind == BuildKind.stable ||
+                e.kind == BuildKind.workshop) &&
             e.built) {
           tents.add(e);
         }
@@ -3668,7 +4434,7 @@ class Game {
         Unit? best;
         var bd = 1e9;
         for (final t in threats) {
-          if ((m.kind == UnitKind.ram || m.kind == UnitKind.trebuchet)) continue;
+          if (onlyBuildings(m.kind)) continue;
           final d = _dist(m, t);
           if (d < bd) {
             bd = d;
@@ -3731,7 +4497,7 @@ class Game {
 
     if ((pending[BuildKind.hut] ?? 0) == 0 &&
         f.pop + 4 >= f.popCap &&
-        f.popCap < 60 &&
+        f.popCap < (_smart == 0 ? 60 : (_smart == 1 ? 75 : popMax)) &&
         vills.isNotEmpty) {
       _botBuild(BuildKind.hut, hearth, vills);
     }
@@ -3825,7 +4591,9 @@ class Game {
         if (m.kind == UnitKind.trebuchet) trebs++;
       }
       train(_me, castle,
-          f.age >= 4 && trebs < 2 && rng.nextBool() ? UnitKind.trebuchet : UnitKind.guard);
+          f.age >= 4 && trebs < 2 && rng.nextBool()
+              ? UnitKind.trebuchet
+              : (_smart >= 1 && rng.nextDouble() < 0.7 ? uniqueUnit[f.civ]! : UnitKind.guard));
     }
 
     // askeri binalar: kışla, sonra okçu alanı (2. çağ) ve ahır (3. çağ)
@@ -3837,6 +4605,10 @@ class Game {
         _botBuild(BuildKind.archery, hearth, vills);
       } else if (f.age >= 3 && has(BuildKind.stable) == 0) {
         _botBuild(BuildKind.stable, hearth, vills);
+      } else if (f.age >= 3 && has(BuildKind.workshop) == 0 && f.wood >= 260) {
+        _botBuild(BuildKind.workshop, hearth, vills);
+      } else if (_smart >= 1 && f.age >= 3 && has(BuildKind.university) == 0 && f.wood >= 320) {
+        _botBuild(BuildKind.university, hearth, vills);
       } else if (_smart == 2 && f.age >= 3 && rich && has(BuildKind.archery) < 2) {
         _botBuild(BuildKind.archery, hearth, vills);
       }
@@ -3864,6 +4636,7 @@ class Game {
       }
       if (priests < 2) train(_me, temple, UnitKind.priest);
     }
+    if (_smart >= 1) _botPriests(mil, temple, threats.isEmpty);
 
     if (!saving) {
       // eksik askeri bina için odun biriktir
@@ -3906,6 +4679,48 @@ class Game {
     say(botCount > 1 ? '${teamName(_me)}: $m' : m);
   }
 
+  /// Bot din adamları: emanet toplar, yakındaki düşman askerlerini ikna eder.
+  void _botPriests(List<Unit> mil, Building? temple, bool safe) {
+    for (final p in mil) {
+      if (p.kind != UnitKind.priest) continue;
+      if (p.relic) {
+        if (p.state == UState.idle && temple != null) orderRelic(p, temple);
+        continue;
+      }
+      if (p.state == UState.relic || p.state == UState.attack) continue;
+      if (p.faith >= 1) {
+        Unit? best;
+        var bd = 220.0;
+        for (final e in ents.values) {
+          if (e is Unit && !e.dead && hostile(e.team, _me) && isSoldier(e.kind) && canConvert(e)) {
+            final d = _dist(p, e);
+            if (d < bd) {
+              bd = d;
+              best = e;
+            }
+          }
+        }
+        if (best != null) {
+          orderAttack(p, best);
+          continue;
+        }
+      }
+      if (!safe || temple == null || !temple.built || _botArmy.contains(p.id)) continue;
+      Relic? rl;
+      var rd = _smart == 2 ? 2600.0 : 1500.0;
+      for (final e in ents.values) {
+        if (e is! Relic) continue;
+        if (mil.any((o) => o.state == UState.relic && o.targetId == e.id)) continue;
+        final d = _dist(p, e);
+        if (d < rd) {
+          rd = d;
+          rl = e;
+        }
+      }
+      if (rl != null) orderRelic(p, rl);
+    }
+  }
+
   double _homePow(List<Unit> home) {
     var p = 0.0;
     for (final m in home) {
@@ -3927,45 +4742,47 @@ class Game {
   UnitKind? _botPickUnit(Faction f, BuildKind at) {
     final hasArch = findBuilding(_me, BuildKind.archery)?.built ?? false;
     final hasStable = findBuilding(_me, BuildKind.stable)?.built ?? false;
-    final w = <UnitKind, double>{UnitKind.spearman: 1.0};
-    if (f.age >= 2 && hasArch) w[UnitKind.archer] = 1.0;
+    final hasShop = findBuilding(_me, BuildKind.workshop)?.built ?? false;
+    final w = <UnitKind, double>{UnitKind.spearman: 0.8, UnitKind.swordsman: 0.8};
+    if (f.age >= 2 && hasArch) {
+      w[UnitKind.archer] = 1.0;
+      w[UnitKind.skirmisher] = 0.25;
+    }
     if (f.age >= 3 && hasStable) w[UnitKind.horseman] = 1.0;
     if (_smart >= 1) {
       var cav = 0, spear = 0, arch = 0, inf = 0, bld = 0;
       for (final e in ents.values) {
         if (e.dead || e.team != _foe) continue;
         if (e is Unit) {
-          switch (e.kind) {
-            case UnitKind.horseman:
-            case UnitKind.scout:
-              cav++;
-              break;
-            case UnitKind.spearman:
-              spear++;
-              break;
-            case UnitKind.archer:
-              arch++;
-              break;
-            case UnitKind.guard:
-              inf++;
-              break;
-            default:
-              break;
+          if (isRanged(e.kind)) {
+            arch++;
+          } else if (isCavalry(e.kind)) {
+            cav++;
+          } else if (e.kind == UnitKind.spearman) {
+            spear++;
+          } else if (isSoldier(e.kind) && !isSiege(e.kind) && !isNaval(e.kind)) {
+            inf++;
           }
         } else if (e is Building &&
             (e.kind == BuildKind.tower || e.kind == BuildKind.castle)) {
           bld++;
         }
       }
-      w[UnitKind.spearman] = w[UnitKind.spearman]! + cav * 1.6 + inf * 0.4;
+      w[UnitKind.spearman] = w[UnitKind.spearman]! + cav * 1.6;
+      w[UnitKind.swordsman] = w[UnitKind.swordsman]! + spear * 0.8 + bld * 0.3;
       if (w.containsKey(UnitKind.archer)) {
-        w[UnitKind.archer] = w[UnitKind.archer]! + spear * 1.4 + inf * 0.6;
+        w[UnitKind.archer] = w[UnitKind.archer]! + spear * 1.4 + inf * 1.2;
+        w[UnitKind.skirmisher] = w[UnitKind.skirmisher]! + arch * 1.1;
       }
       if (w.containsKey(UnitKind.horseman)) {
-        w[UnitKind.horseman] = w[UnitKind.horseman]! + arch * 1.6 + spear * 0.2;
+        w[UnitKind.horseman] = w[UnitKind.horseman]! + arch * 1.2 + spear * 0.2;
       }
-      if (f.age >= 3) w[UnitKind.ram] = 0.15 + bld * 0.35;
-    } else if (f.age >= 3) {
+      if (f.age >= 3 && hasShop) {
+        final tot = w.values.fold(0.0, (a, b) => a + b);
+        w[UnitKind.ram] = tot * 0.08 + bld * 0.35;
+        w[UnitKind.mangonel] = tot * 0.06 + (arch + inf) * 0.12;
+      }
+    } else if (f.age >= 3 && hasShop) {
       w[UnitKind.ram] = 0.18;
     }
     // altın yetmiyorsa altınsız birlik
@@ -4004,7 +4821,10 @@ class Game {
           ..clear()
           ..addAll(idle.map((m) => m.id));
         for (final m in mil) {
-          if (m.kind == UnitKind.priest && _botArmy.length < idle.length + 2) {
+          if (m.kind == UnitKind.priest &&
+              m.state != UState.relic &&
+              !m.relic &&
+              _botArmy.length < idle.length + 2) {
             _botArmy.add(m.id);
           }
         }
@@ -4048,6 +4868,7 @@ class Game {
         final t = _botPickTarget(army, cx, cy);
         _botTargetId = t?.id ?? -1;
         for (final u in army) {
+          if (u.state == UState.relic) continue;
           final tx = t?.x ?? ph.x, ty = t?.y ?? ph.y;
           orderAttackMove(u, tx, ty);
         }
@@ -4108,7 +4929,7 @@ class Game {
     } else {
       // din adamları ordunun arkasından gelsin
       for (final u in army) {
-        if (u.kind == UnitKind.priest && _d(u.x, u.y, cx, cy) > 120) {
+        if (u.kind == UnitKind.priest && u.state != UState.attack && _d(u.x, u.y, cx, cy) > 120) {
           orderMove(u, cx + (rng.nextDouble() - 0.5) * 40, cy + (rng.nextDouble() - 0.5) * 40);
         }
       }
@@ -4135,7 +4956,7 @@ class Game {
   Entity? _botPickTarget(List<Unit> army, double cx, double cy) {
     final wonder = findBuilding(_foe, BuildKind.wonder);
     if (wonder != null) return wonder;
-    final siege = army.any((u) => u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet);
+    final siege = army.any((u) => isSiege(u.kind));
     Entity? best;
     var bs = -1e9;
     for (final e in ents.values) {
@@ -4159,6 +4980,8 @@ class Game {
           case BuildKind.tent:
           case BuildKind.archery:
           case BuildKind.stable:
+          case BuildKind.workshop:
+          case BuildKind.university:
           case BuildKind.smith:
           case BuildKind.temple:
             score = 150;
@@ -4350,13 +5173,40 @@ class Game {
       if (_smart >= 1) Tech.bronzeTip,
       if (_smart == 2) Tech.ironSword,
       if (_smart == 2) Tech.chainMail,
+      if (_smart >= 1) ...[
+        Tech.horseCollar,
+        Tech.pike,
+        Tech.longSword,
+        Tech.crossbow,
+        Tech.eliteSkirmisher,
+        Tech.ballistics,
+        Tech.masonry,
+        Tech.knight,
+      ],
+      if (_smart == 2) ...[
+        Tech.heavyPlow,
+        Tech.eliteUnique,
+        Tech.halberd,
+        Tech.champion,
+        Tech.heavyCrossbow,
+        Tech.guardTower,
+        Tech.siegeEng,
+        Tech.sanctity,
+        Tech.conscription,
+      ],
     ];
     final smith = findBuilding(_me, BuildKind.smith);
     for (final k in order) {
       if (f.techs.contains(k)) continue;
       final ti = techInfo[k]!;
-      final b = ti.at == BuildKind.hearth ? hearth : smith;
-      if (b == null || !b.built || b.queue.isNotEmpty) continue;
+      final rq = techReq[k];
+      if (rq != null && !f.techs.contains(rq)) continue;
+      final b = ti.at == BuildKind.hearth
+          ? hearth
+          : (ti.at == BuildKind.smith ? smith : findBuilding(_me, ti.at));
+      if (b == null || !b.built) continue;
+      final trainer = trainsAt(b.kind).isNotEmpty && b.kind != BuildKind.hearth;
+      if (b.queue.length > (trainer ? 1 : 0)) continue;
       if (f.age < ti.minAge) continue;
       if (f.food < ti.food + 60 || f.wood < ti.wood + 40 || f.gold < ti.gold) continue;
       if (research(_me, b, k) == null) return;

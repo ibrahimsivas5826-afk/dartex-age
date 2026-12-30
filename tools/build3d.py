@@ -630,7 +630,46 @@ def b_hearth(age):
     bpy.context.scene.collection.objects.link(e)
 
 
+def b_workshop(age):
+    walls(max(age, 2), -0.4, 0.4, 3.4, 2.2, 1.7)
+    prism(-0.4, 0.4, 1.7, 3.4, 2.2, 1.1, roofmat(age), 'x', over=0.2)
+    box(-0.4, -0.74, 0, 1.6, 0.08, 1.4, MAT['door'])
+    for px in (-1.25, 0.45):
+        box(px, -0.78, 0, 0.14, 0.1, 1.5, MAT['dark'])
+    # yarım kalmış taş atar, tekerlek ve kütükler
+    box(1.9, -0.8, 0.3, 1.0, 0.6, 0.12, MAT['wood'])
+    for wx in (1.55, 2.25):
+        cyl(wx, -1.13, 0.27, 0.27, 0.08, MAT['logs'], n=12, rot=(math.radians(90), 0, 0))
+    box(1.75, -0.8, 0.42, 0.1, 0.1, 0.8, MAT['dark'])
+    box(2.1, -0.8, 0.75, 1.1, 0.08, 0.08, MAT['wood'])
+    for i in range(3):
+        sphere(2.0 + (i % 2) * 0.35, 0.2 + i * 0.25, 0.16, 0.2, MAT['rock'])
+    for i in range(3):
+        cyl(-2.45, -0.1 + i * 0.36, 0.17, 0.17, 0.9, MAT['logs'], n=10, rot=(0, math.radians(90), 0))
+    flag(-2.0, -0.7, 0, 3.0)
+
+
+def b_university(age):
+    box(0, 0.3, 0, 4.2, 2.9, 0.25, MAT['marble'])
+    box(-0.5, 0.5, 0.25, 2.9, 2.0, 1.9, MAT['stone'])
+    prism(-0.5, 0.5, 2.15, 2.9, 2.0, 1.0, MAT['slate'], 'x', over=0.2)
+    for i in range(4):
+        cyl(-1.65 + i * 0.75, -0.7, 0.25, 0.1, 1.5, MAT['marble'], n=10)
+    box(-0.5, -0.65, 1.75, 2.6, 0.5, 0.16, MAT['marble'])
+    door(-0.5, -0.5, 0.25, 0.6, 1.1, MAT['door'])
+    # gözlem kulesi + kubbe
+    cyl(1.45, 0.4, 0.25, 0.72, 2.9, MAT['stone'], n=16)
+    cyl(1.45, 0.4, 3.15, 0.82, 0.18, MAT['marble'], n=16)
+    sphere(1.45, 0.4, 3.3, 0.72, MAT['slate'], sz=0.85)
+    sphere(1.45, 0.4, 3.95, 0.1, MAT['gold'])
+    for z in (1.1, 2.2):
+        window(1.45, -0.3, z, 0.25, 0.45, MAT['window'])
+    flag(-1.9, 1.3, 0, 3.4)
+
+
 BUILDINGS = {
+    'workshop': (b_workshop, [3]),
+    'university': (b_university, [3]),
     'hearth': (b_hearth, [1, 2, 3, 4]),
     'hut': (b_hut, [1, 2, 3]),
     'storage': (b_storage, [1, 2, 3]),

@@ -18,6 +18,9 @@ jobs:
       - name: Goruntu ve davranis testi
         run: flutter test test/render_test.dart --reporter expanded
         continue-on-error: true
+      - name: Arayuz testi
+        run: flutter test test/ui_test.dart --reporter expanded
+        continue-on-error: true
       - uses: actions/setup-java@v4
         if: "!contains(github.event.head_commit.message, '[test]')"
         with:

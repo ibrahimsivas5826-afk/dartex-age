@@ -489,6 +489,7 @@ class WorldPainter extends CustomPainter {
     final res = <ResNode>[];
     final blds = <Building>[];
     final units = <Unit>[];
+    final relics = <Relic>[];
     for (final e in g.ents.values) {
       if (e.dead) continue;
       if (!view.contains(Offset(e.x, e.y))) continue;
@@ -500,6 +501,8 @@ class WorldPainter extends CustomPainter {
         blds.add(e);
       } else if (e is Unit) {
         units.add(e);
+      } else if (e is Relic) {
+        relics.add(e);
       }
     }
 
@@ -522,11 +525,15 @@ class WorldPainter extends CustomPainter {
       ...res.where((r) => r.type == ResType.wood || r.type == ResType.food),
       ...blds.where((b) => b.kind != BuildKind.farm),
       ...units,
+      ...relics,
     ];
     draw.sort((a, b) => a.y.compareTo(b.y));
     for (final e in draw) {
       _upright(canvas, e.x, e.y, () {
-        if (e is ResNode) {
+        if (e is Relic) {
+          _shadow(canvas, e.x, e.y + 6, 20, 7);
+          _relicIcon(canvas, Offset(e.x, e.y - 1), 1.15);
+        } else if (e is ResNode) {
           if (e.type == ResType.wood) {
             _drawTree(canvas, e);
           } else {
@@ -551,8 +558,8 @@ class WorldPainter extends CustomPainter {
       if (!g.seen(a.x, a.y) && !g.seen(z.x, z.y)) continue;
       final k = (b.life / 0.5).clamp(0.0, 1.0);
       final p0 = Offset(a.x + 6, a.y - 22), p1 = Offset(z.x, z.y - 6);
-      canvas.drawLine(p0, p1, _stroke(Color.fromARGB((k * 90).round(), 120, 255, 140), 6));
-      canvas.drawLine(p0, p1, _stroke(Color.fromARGB((k * 230).round(), 220, 255, 220), 1.8));
+      canvas.drawLine(p0, p1, _stroke(b.conv ? Color.fromARGB((k * 110).round(), 255, 200, 70) : Color.fromARGB((k * 90).round(), 120, 255, 140), 6));
+      canvas.drawLine(p0, p1, _stroke(b.conv ? Color.fromARGB((k * 240).round(), 255, 244, 190) : Color.fromARGB((k * 230).round(), 220, 255, 220), 1.8));
       canvas.drawCircle(p1, 6 * k + 2, _p(Color.fromARGB((k * 120).round(), 140, 255, 160)));
     }
     for (final p in g.projs) {
@@ -1497,6 +1504,14 @@ class WorldPainter extends CustomPainter {
           const Color(0xFF4FC3F7));
     }
     _hitSparks(c, b, b.y - 8);
+    for (var i = 0; i < b.relics; i++) {
+      _relicIcon(c, Offset(b.x + (i - (b.relics - 1) / 2) * 15, b.y - s.size / 2 - 26), 0.7);
+    }
+    if (b.garrison.isNotEmpty && b.team == Team.player) {
+      final o = Offset(b.x + s.size / 2, b.y - s.size / 2 - 6);
+      c.drawCircle(o, 9, _p(const Color(0xDD1E4E8C)));
+      _text(c, '${b.garrison.length}', 10, o - const Offset(0, 6), bold: true);
+    }
     if (b.kind == BuildKind.gate && b.locked && b.built) {
       final o = Offset(b.x, b.y - 30);
       c.drawCircle(o, 9, _p(const Color(0xCC000000)));
@@ -1962,6 +1977,8 @@ class WorldPainter extends CustomPainter {
         c.drawRect(rect, _stroke(const Color(0xFF8B6A3E), 2));
         c.drawRect(Rect.fromLTWH(rect.left, rect.bottom - 2, 50, 2), _p(col));
         break;
+      case BuildKind.workshop:
+      case BuildKind.university:
       case BuildKind.smith:
         _shadow(c, x + 5, y + 18, 60, 18);
         if (age == 3) {
@@ -2561,6 +2578,28 @@ class WorldPainter extends CustomPainter {
     s.name;
   }
 
+  /// Kutsal emanet: ışıldayan altın sandık
+  void _relicIcon(Canvas c, Offset o, double k) {
+    final gl = 0.6 + sin(t * 3) * 0.25;
+    c.drawCircle(
+        o,
+        22 * k,
+        Paint()
+          ..shader = ui.Gradient.radial(o, 22 * k,
+              [Color.fromARGB((gl * 150).round(), 255, 224, 110), const Color(0x00FFE06E)]));
+    final r = Rect.fromCenter(center: o + Offset(0, 2 * k), width: 17 * k, height: 9 * k);
+    c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(1.5 * k)), _p(const Color(0xFFC8921E)));
+    final lid = Path()
+      ..moveTo(r.left, r.top)
+      ..quadraticBezierTo(o.dx, r.top - 9 * k, r.right, r.top)
+      ..close();
+    c.drawPath(lid, _p(const Color(0xFFFFD54F)));
+    c.drawPath(lid, _stroke(const Color(0xFF7A5510), 0.9));
+    c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(1.5 * k)), _stroke(const Color(0xFF7A5510), 0.9));
+    c.drawRect(Rect.fromCenter(center: r.topCenter + Offset(0, 1.5 * k), width: 3.4 * k, height: 4.4 * k),
+        _p(const Color(0xFFB71C1C)));
+  }
+
   /// 3D modelden çekilmiş birim karesi (bekleme, yürüme, saldırı) ve takım rengi.
   bool _drawUnitSprite(Canvas c, Unit u) {
     final name = Sprites.unitNames[u.kind];
@@ -2570,7 +2609,7 @@ class WorldPainter extends CustomPainter {
     if (im == null || inf == null) return false;
     final x = u.x, y = u.y;
     const ppu = Sprites.unitPpu;
-    final big = u.kind == UnitKind.ram || u.kind == UnitKind.trebuchet || u.kind == UnitKind.horseman || u.kind == UnitKind.scout;
+    final big = isSiege(u.kind) || isCavalry(u.kind) || u.kind == UnitKind.tradeCart;
     if (sel.contains(u.id)) {
       final pulse = 1 + sin(t * 6) * 0.08;
       final w = big ? 40.0 : 28.0;
@@ -2627,6 +2666,11 @@ class WorldPainter extends CustomPainter {
       _bar(c, x, top - 6, 18, u.hp / u.maxHp, const Color(0xFF66BB6A));
     }
     _healMark(c, u, top - 10);
+    if (u.relic) _relicIcon(c, Offset(x + 8, y - 20), 0.75);
+    if (u.kind == UnitKind.priest && u.faith < 1 && u.team == Team.player) {
+      // inanç dolma çubuğu
+      _bar(c, x, top - 12, 20, u.faith, const Color(0xFFFFD54F));
+    }
     if (u.name != null) {
       _text(c, u.name!, 10, Offset(x, top - 14), bold: true);
     }
@@ -3181,7 +3225,10 @@ class MiniPainter extends CustomPainter {
       if (!g.known(e.x, e.y)) continue;
       if (e is Unit && e.team != Team.player && !g.seen(e.x, e.y)) continue;
       final o = Offset(e.x * k, e.y * k);
-      if (e is ResNode) {
+      if (e is Relic) {
+        canvas.drawCircle(o, 3, Paint()..color = const Color(0xFF5D4000));
+        canvas.drawCircle(o, 2.2, Paint()..color = const Color(0xFFFFF176));
+      } else if (e is ResNode) {
         final col = e.type == ResType.wood
             ? const Color(0xFF2E5E2E)
             : (e.type == ResType.food

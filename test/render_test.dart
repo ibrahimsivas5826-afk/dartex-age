@@ -756,4 +756,247 @@ void main() {
       log('GEYIK AVI: 5 dk sonra geyik $deer0 -> $deer1');
     });
   });
+
+  testWidgets('yeni ozellikler', (tester) async {
+    await tester.runAsync(() async {
+      await Sprites.load();
+      Game mk({Civ civ = Civ.steppe, Difficulty d = Difficulty.orta, int seed = 42}) {
+        final g = Game(seed, d, civ: civ);
+        final f = g.fac[Team.player]!;
+        f.wood = f.stone = f.gold = f.food = 99999;
+        f.age = 4;
+        return g;
+      }
+
+      void run(Game g, double sec, [bool Function()? stop]) {
+        for (var t = 0.0; t < sec; t += 0.1) {
+          g.update(0.1);
+          if (stop != null && stop()) break;
+        }
+      }
+
+      void noBots(Game g) => g.ents.removeWhere((k, e) => isBot(e.team) || (e is Unit && isAnimal(e.kind) && e.kind != UnitKind.sheep));
+
+      // 1) emanetler: sayı, dağılım, taşıma, altın, kayıt, zafer sayacı
+      for (final m in MapType.values) {
+        final g = Game(5, Difficulty.orta, mapType: m);
+        final rs = g.ents.values.whereType<Relic>().toList();
+        final h = hearthOf(g, Team.player);
+        log('YENI emanet ${m.name}: ${rs.length} adet, ocaga uzaklik ${rs.map((r) => sqrt(pow(r.x - h.x, 2) + pow(r.y - h.y, 2)).round()).join("/")}');
+      }
+      {
+        final g = mk();
+        noBots(g);
+        final h = hearthOf(g, Team.player);
+        final tm = g.addBuilding(Team.player, BuildKind.temple, h.x + 150, h.y - 60, built: true);
+        final p = g.addUnit(Team.player, UnitKind.priest, h.x + 100, h.y + 80);
+        final n = g.ents.values.whereType<Relic>().length;
+        for (var i = 0; i < n; i++) {
+          final r = g.ents.values.whereType<Relic>().first;
+          final e = g.orderRelic(p, r);
+          if (e != null) log('YENI emanet emri hata: $e');
+          run(g, 200, () => p.state == UState.idle);
+          if (i == 0) {
+            // yarı yolda kaydet/yükle
+            final g2 = Game.fromJson(jsonDecode(jsonEncode(g.toJson())) as Map<String, dynamic>);
+            log('YENI kayit: emanet ${g2.relicsOf(Team.player)} yerde ${g2.ents.values.whereType<Relic>().length}');
+          }
+        }
+        final g0 = g.fac[Team.player]!.gold;
+        run(g, 60);
+        log('YENI emanet toplandi ${tm.relics}/$n, 60 sn altin +${(g.fac[Team.player]!.gold - g0).round()}, sayac ${g.relicT[Team.player]?.round()}');
+        // tapınak yıkılınca yere düşer
+        tm.hp = 0;
+        run(g, 0.3);
+        log('YENI tapinak yikildi: yerde ${g.ents.values.whereType<Relic>().length}, sayac ${g.relicT.length}');
+      }
+      // 2) ikna
+      {
+        final times = <int>[];
+        for (var i = 0; i < 6; i++) {
+          final g = mk(seed: 50 + i);
+          noBots(g);
+          final h = hearthOf(g, Team.player);
+          final e = g.addUnit(Team.enemy, UnitKind.horseman, h.x + 330, h.y)..stance = 3;
+          final p = g.addUnit(Team.player, UnitKind.priest, h.x + 200, h.y);
+          final id = e.id;
+          g.orderAttack(p, e);
+          final t0 = g.time;
+          run(g, 40, () => !g.ents.containsKey(id));
+          final mine = g.ents.values.where((u) => u is Unit && u.team == Team.player && u.kind == UnitKind.horseman).length;
+          times.add(mine == 1 ? (g.time - t0).round() : -1);
+        }
+        log('YENI ikna sureleri (sn): $times');
+      }
+      // 3) ticaret
+      {
+        final g = mk();
+        noBots(g);
+        final h = hearthOf(g, Team.player);
+        final a = g.addBuilding(Team.player, BuildKind.market, h.x + 150, h.y - 100, built: true);
+        final c = g.addUnit(Team.player, UnitKind.tradeCart, a.x, a.y + 60);
+        log('YENI ticaret tek pazar: ${g.orderTrade(c)}');
+        Building? b;
+        for (var r = 1000.0; r > 400 && b == null; r -= 50) {
+          for (var an = 0.0; an < 6.28 && b == null; an += 0.3) {
+            final x = h.x + cos(an) * r, y = h.y + sin(an) * r;
+            if (g.canPlace(Team.player, BuildKind.market, x, y) == null) b = g.addBuilding(Team.player, BuildKind.market, x, y, built: true);
+          }
+        }
+        if (b != null) {
+          final d = sqrt(pow(a.x - b.x, 2) + pow(a.y - b.y, 2));
+          final e = g.orderTrade(c);
+          final g0 = g.fac[Team.player]!.gold;
+          run(g, 180);
+          log('YENI ticaret uzaklik ${d.round()}: hata=$e, 3 dk altin +${(g.fac[Team.player]!.gold - g0).round()}, sefer basi ${g.tradeGold(d).round()}');
+        } else {
+          log('YENI ticaret: ikinci pazar yeri bulunamadi');
+        }
+      }
+      // 4) birebir güç dengesi
+      {
+        String duel(UnitKind x, int nx, UnitKind y, int ny) {
+          final g = mk(civ: Civ.river);
+          noBots(g);
+          final h = hearthOf(g, Team.player);
+          for (var i = 0; i < nx; i++) {
+            g.orderAttackMove(g.addUnit(Team.player, x, h.x + 230, h.y - 60 + i * 26), h.x + 480, h.y);
+          }
+          for (var i = 0; i < ny; i++) {
+            g.orderAttackMove(g.addUnit(Team.enemy, y, h.x + 480, h.y - 60 + i * 26), h.x + 230, h.y);
+          }
+          int c(Team t) => g.ents.values.where((u) => u is Unit && u.team == t && isSoldier(u.kind)).length;
+          run(g, 120, () => c(Team.player) == 0 || c(Team.enemy) == 0);
+          return '${x.name} x$nx ${c(Team.player)} - ${c(Team.enemy)} ${y.name} x$ny';
+        }
+
+        log('YENI denge: ${duel(UnitKind.skirmisher, 5, UnitKind.archer, 5)}');
+        log('YENI denge: ${duel(UnitKind.spearman, 5, UnitKind.horseman, 5)}');
+        log('YENI denge: ${duel(UnitKind.archer, 5, UnitKind.swordsman, 5)}');
+        log('YENI denge: ${duel(UnitKind.swordsman, 5, UnitKind.spearman, 5)}');
+        log('YENI denge: ${duel(UnitKind.horseman, 5, UnitKind.archer, 5)}');
+        log('YENI denge: ${duel(UnitKind.mangonel, 2, UnitKind.archer, 8)}');
+        log('YENI denge: ${duel(UnitKind.horseman, 3, UnitKind.mangonel, 2)}');
+        for (final u in uniqueUnit.values) {
+          log('YENI ozel birim: ${duel(u, 5, UnitKind.swordsman, 5)} | ${duel(u, 5, UnitKind.horseman, 5)} | ${duel(u, 5, UnitKind.archer, 5)}');
+        }
+      }
+      // 5) bütün geliştirmeler araştırılabiliyor mu, özel birim yetişiyor mu
+      for (final civ in Civ.values) {
+        final g = mk(civ: civ);
+        noBots(g);
+        final h = hearthOf(g, Team.player);
+        final at = <BuildKind, Building>{BuildKind.hearth: h};
+        var i = 0;
+        for (final k in [BuildKind.tent, BuildKind.archery, BuildKind.stable, BuildKind.castle, BuildKind.temple, BuildKind.market, BuildKind.mill, BuildKind.smith, BuildKind.university, BuildKind.workshop]) {
+          at[k] = g.addBuilding(Team.player, k, h.x - 250 + (i % 5) * 120, h.y - 200 + (i ~/ 5) * 420, built: true);
+          i++;
+        }
+        final ar = g.addUnit(Team.player, UnitKind.archer, h.x, h.y + 90);
+        final hp0 = ar.maxHp, at0 = g.unitAttack(Team.player, UnitKind.archer);
+        final errs = <String>[];
+        for (var round = 0; round < 3; round++) {
+          for (final k in Tech.values) {
+            if (g.fac[Team.player]!.techs.contains(k)) continue;
+            final e = g.research(Team.player, at[techInfo[k]!.at]!, k);
+            if (e != null && round == 2) errs.add('${k.name}: $e');
+            run(g, 60, () => g.fac[Team.player]!.techs.contains(k));
+          }
+        }
+        final uq = uniqueUnit[civ]!;
+        final e = g.train(Team.player, at[BuildKind.castle]!, uq);
+        run(g, 40);
+        log('YENI ${civ.name}: gelistirme ${g.fac[Team.player]!.techs.length}/${Tech.values.length} $errs | ${g.unitName(Team.player, UnitKind.archer)} can ${hp0.round()}→${ar.maxHp.round()} sald ${at0.round()}→${g.unitAttack(Team.player, UnitKind.archer).round()} | ${g.unitName(Team.player, uq)}: ${e ?? "tamam"} x${g.ents.values.where((u) => u is Unit && u.kind == uq).length} | yabanci: ${g.train(Team.player, at[BuildKind.castle]!, uniqueUnit.values.firstWhere((x) => x != uq))}');
+      }
+      // 6) sığınma, bina yıkılınca dışarı çıkma, devriye, tarla
+      {
+        final g = mk();
+        noBots(g);
+        final h = hearthOf(g, Team.player);
+        final tw = g.addBuilding(Team.player, BuildKind.tower, h.x + 200, h.y, built: true);
+        final us = [for (var i = 0; i < 7; i++) g.addUnit(Team.player, UnitKind.archer, h.x + 150, h.y + 40 + i * 20)..hp = 20];
+        for (final u in us) {
+          g.orderGarrison(u, tw);
+        }
+        run(g, 20);
+        final inn = tw.garrison.length;
+        final hpIn = tw.garrison.isEmpty ? 0 : tw.garrison.first.hp.round();
+        tw.hp = 0;
+        run(g, 1);
+        log('YENI siginma: iceride $inn (can 20→$hpIn), kule yikilinca disarida ${g.ents.values.where((u) => u is Unit && u.kind == UnitKind.archer).length}/7');
+        final p = g.addUnit(Team.player, UnitKind.horseman, h.x + 100, h.y + 120);
+        final ox = p.x;
+        g.orderPatrol(p, h.x + 320, h.y + 120);
+        var legs = 0, far = false;
+        run(g, 40, () {
+          if (!far && p.x > ox + 170) {
+            far = true;
+            legs++;
+          }
+          if (far && p.x < ox + 50) {
+            far = false;
+            legs++;
+          }
+          return false;
+        });
+        log('YENI devriye: 40 sn icinde $legs gecis, durum ${p.state.name}');
+        final fm = g.addBuilding(Team.player, BuildKind.farm, h.x - 150, h.y + 60, built: true)..amount = 3;
+        final v = g.ents.values.whereType<Unit>().firstWhere((u) => u.team == Team.player && u.kind == UnitKind.villager);
+        g.orderGather(v, fm);
+        final w0 = g.fac[Team.player]!.wood;
+        run(g, 40);
+        log('YENI tarla: kalan ${fm.amount.round()} odun -${(w0 - g.fac[Team.player]!.wood).round()}');
+      }
+      // 7) görüntüler
+      {
+        final g = mk(seed: 9);
+        noBots(g);
+        revealAll(g);
+        final h = hearthOf(g, Team.player);
+        g.ents.removeWhere((k, e) => e is ResNode && (e.x - h.x).abs() < 420 && (e.y - h.y).abs() < 300);
+        final ks = [UnitKind.swordsman, UnitKind.skirmisher, UnitKind.horseArcher, UnitKind.longbow, UnitKind.rockGuard, UnitKind.raider, UnitKind.hammerer, UnitKind.priest, UnitKind.mangonel, UnitKind.tradeCart];
+        for (var i = 0; i < ks.length; i++) {
+          final u = g.addUnit(i.isEven ? Team.player : Team.enemy, ks[i], h.x - 230 + i * 50, h.y + 110)..stance = 3;
+          if (ks[i] == UnitKind.priest) u.relic = true;
+          u.stance = 3;
+        }
+        g.addBuilding(Team.player, BuildKind.workshop, h.x + 130, h.y - 20, built: true);
+        g.addBuilding(Team.player, BuildKind.university, h.x - 130, h.y - 20, built: true);
+        g.addBuilding(Team.player, BuildKind.temple, h.x + 235, h.y - 20, built: true).relics = 2;
+        final r = g.ents.values.whereType<Relic>().first;
+        r.x = h.x - 230;
+        r.y = h.y + 40;
+        await shot('yeni_birimler', g, h.x, h.y + 40, 1.7, tilt: true);
+        final p = g.addUnit(Team.player, UnitKind.priest, h.x, h.y + 200);
+        final e = g.addUnit(Team.enemy, UnitKind.rockGuard, h.x + 90, h.y + 200)..stance = 3;
+        g.orderAttack(p, e);
+        final m = g.addUnit(Team.player, UnitKind.mangonel, h.x - 160, h.y + 210);
+        final t2 = g.addUnit(Team.enemy, UnitKind.swordsman, h.x - 40, h.y + 230)..stance = 3;
+        g.orderAttack(m, t2);
+        run(g, 1.2);
+        await shot('ikna', g, h.x, h.y + 180, 2.2, tilt: true);
+      }
+      // 8) botlar yeni şeyleri kullanıyor mu
+      for (final d in Difficulty.values) {
+        for (final seed in [21, 22]) {
+          final g = Game(seed, d, civ: Civ.steppe, rivalCiv: Civ.values[seed % 5]);
+          final ph = hearthOf(g, Team.player);
+          ph.maxHp = ph.hp = 1e8;
+          final seen = <String>{};
+          for (var i = 0; i < 18 * 600; i++) {
+            g.update(0.1);
+            if (i % 50 == 0) {
+              for (final e in g.ents.values) {
+                if (e is Unit && e.team == Team.enemy && e.kind.index >= UnitKind.swordsman.index) seen.add(e.kind.name);
+                if (e is Building && e.team == Team.enemy && e.built && (e.kind == BuildKind.workshop || e.kind == BuildKind.university)) seen.add(e.kind.name);
+              }
+            }
+            if (g.winner != null) break;
+          }
+          final f = g.fac[Team.enemy]!;
+          log('YENI bot ${d.name}/$seed: cag ${f.age} nufus ${f.pop}/${f.popCap} emanet ${g.relicsOf(Team.enemy)} saldiri ${g.botAttacks} gorulen $seen gelistirme ${f.techs.length} ${f.techs.map((t) => t.name).join(",")} skor ${g.score(Team.enemy)} bitis ${g.winner?.name} ${(g.time / 60).toStringAsFixed(1)}dk');
+        }
+      }
+    });
+  }, timeout: const Timeout(Duration(minutes: 20)));
 }

@@ -28,6 +28,15 @@ class Sprites {
     UnitKind.sheep: 'sheep',
     UnitKind.ram: 'ram',
     UnitKind.trebuchet: 'trebuchet',
+    UnitKind.swordsman: 'swordsman',
+    UnitKind.skirmisher: 'skirmisher',
+    UnitKind.mangonel: 'mangonel',
+    UnitKind.tradeCart: 'cart',
+    UnitKind.horseArcher: 'horsearcher',
+    UnitKind.longbow: 'longbow',
+    UnitKind.rockGuard: 'rockguard',
+    UnitKind.raider: 'raider',
+    UnitKind.hammerer: 'hammerer',
   };
   static Future<void>? _job;
 
@@ -84,6 +93,8 @@ class Sprites {
     BuildKind.lumber: 'lumber',
     BuildKind.mine: 'mine',
     BuildKind.mill: 'mill',
+    BuildKind.workshop: 'workshop',
+    BuildKind.university: 'university',
   };
 
   /// Bu bina ve çağ için en uygun resim anahtarı
