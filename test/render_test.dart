@@ -775,7 +775,20 @@ void main() {
         }
       }
 
-      void noBots(Game g) => g.ents.removeWhere((k, e) => isBot(e.team) || (e is Unit && isAnimal(e.kind) && e.kind != UnitKind.sheep));
+      void noBots(Game g) {
+        // karşı Ocak kalır (yoksa oyun biter) ama hiçbir şey üretemez
+        g.ents.removeWhere((k, e) => (isBot(e.team) && !(e is Building && e.kind == BuildKind.hearth)) || (e is Unit && isAnimal(e.kind) && e.kind != UnitKind.sheep));
+        for (final b in g.bots) {
+          final f = g.fac[b]!;
+          f.food = f.wood = f.gold = f.stone = 0;
+          hearthOf(g, b).queue.clear();
+        }
+        final h = hearthOf(g, Team.player);
+        for (final u in g.ents.values.whereType<Unit>().toList()) {
+          if (u.team == Team.player && u.kind == UnitKind.scout) g.ents.remove(u.id);
+        }
+        h.garrison.clear();
+      }
 
       // 1) emanetler: sayı, dağılım, taşıma, altın, kayıt, zafer sayacı
       for (final m in MapType.values) {
@@ -866,7 +879,7 @@ void main() {
             g.orderAttackMove(g.addUnit(Team.enemy, y, h.x + 480, h.y - 60 + i * 26), h.x + 230, h.y);
           }
           int c(Team t) => g.ents.values.where((u) => u is Unit && u.team == t && isSoldier(u.kind)).length;
-          run(g, 120, () => c(Team.player) == 0 || c(Team.enemy) == 0);
+          run(g, 150, () => c(Team.player) == 0 || c(Team.enemy) == 0);
           return '${x.name} x$nx ${c(Team.player)} - ${c(Team.enemy)} ${y.name} x$ny';
         }
 
@@ -900,7 +913,7 @@ void main() {
             if (g.fac[Team.player]!.techs.contains(k)) continue;
             final e = g.research(Team.player, at[techInfo[k]!.at]!, k);
             if (e != null && round == 2) errs.add('${k.name}: $e');
-            run(g, 60, () => g.fac[Team.player]!.techs.contains(k));
+            run(g, 70, () => g.fac[Team.player]!.techs.contains(k));
           }
         }
         final uq = uniqueUnit[civ]!;
@@ -983,7 +996,7 @@ void main() {
           final ph = hearthOf(g, Team.player);
           ph.maxHp = ph.hp = 1e8;
           final seen = <String>{};
-          for (var i = 0; i < 18 * 600; i++) {
+          for (var i = 0; i < 24 * 600; i++) {
             g.update(0.1);
             if (i % 50 == 0) {
               for (final e in g.ents.values) {

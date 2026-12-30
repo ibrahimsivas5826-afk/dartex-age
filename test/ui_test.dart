@@ -64,7 +64,9 @@ void main() {
       final f = g.fac[Team.player]!;
       f.wood = f.stone = f.gold = f.food = 99999;
       f.age = 3;
-      g.ents.removeWhere((k, e) => isBot(e.team) || (e is Unit && isAnimal(e.kind)));
+      g.ents.removeWhere((k, e) => (isBot(e.team) && !(e is Building && e.kind == BuildKind.hearth)) || (e is Unit && isAnimal(e.kind)));
+      final ef = g.fac[Team.enemy]!;
+      ef.food = ef.wood = ef.gold = ef.stone = 0;
       final h = g.findBuilding(Team.player, BuildKind.hearth)!;
       final b = <BuildKind, Building>{};
       var i = 0;
@@ -104,7 +106,7 @@ void main() {
           ..clear()
           ..add(e.value.id);
         await t.pump(const Duration(milliseconds: 50));
-        if (size.width == 800) log('ARAYUZ ${e.key.name}: ${texts()}');
+        if (size.width == 800) log('ARAYUZ ${e.key.name}: ${texts().split(' 100 | ').last}');
         if (e.key == BuildKind.castle || e.key == BuildKind.archery) await snap(t, 'ui_${e.key.name}_${size.width.round()}');
       }
       // çit → taş duvar düğmesi
@@ -119,7 +121,7 @@ void main() {
         ..clear()
         ..addAll(army.map((u) => u.id));
       await t.pump(const Duration(milliseconds: 50));
-      if (size.width == 800) log('ARAYUZ ordu: ${texts()}');
+      if (size.width == 800) log('ARAYUZ ordu: ${texts().split(' 100 | ').last}');
       await tap('Duruş');
       log('ARAYUZ durus: ${army.first.stance}');
       await tap('Düzen');

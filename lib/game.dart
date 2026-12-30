@@ -4706,6 +4706,12 @@ class Game {
         }
       }
       if (!safe || temple == null || !temple.built || _botArmy.contains(p.id)) continue;
+      // son emaneti uzun süre bırakır: oyuncunun itiraz edecek vakti olsun
+      var left = 0;
+      for (final e in ents.values) {
+        if (e is Relic) left++;
+      }
+      if (left <= 1 && (_smart < 2 || time < 25 * 60)) continue;
       Relic? rl;
       var rd = _smart == 2 ? 2600.0 : 1500.0;
       for (final e in ents.values) {
@@ -4743,7 +4749,7 @@ class Game {
     final hasArch = findBuilding(_me, BuildKind.archery)?.built ?? false;
     final hasStable = findBuilding(_me, BuildKind.stable)?.built ?? false;
     final hasShop = findBuilding(_me, BuildKind.workshop)?.built ?? false;
-    final w = <UnitKind, double>{UnitKind.spearman: 0.8, UnitKind.swordsman: 0.8};
+    final w = <UnitKind, double>{UnitKind.spearman: 1.0, UnitKind.swordsman: f.age >= 2 ? 0.7 : 0.15};
     if (f.age >= 2 && hasArch) {
       w[UnitKind.archer] = 1.0;
       w[UnitKind.skirmisher] = 0.25;
@@ -5173,7 +5179,7 @@ class Game {
       if (_smart >= 1) Tech.bronzeTip,
       if (_smart == 2) Tech.ironSword,
       if (_smart == 2) Tech.chainMail,
-      if (_smart >= 1) ...[
+      if (_smart >= 1 && f.age >= 3) ...[
         Tech.horseCollar,
         Tech.pike,
         Tech.longSword,
