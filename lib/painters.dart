@@ -2842,14 +2842,45 @@ class WorldPainter extends CustomPainter {
   }
 
   /// 3D modelden çekilmiş birim karesi (bekleme, yürüme, saldırı) ve takım rengi.
+  /// Birimlerin görünüşü: 0 yüzü bize, 1 sırtı dönük (yukarı gidiyor)
+  static final Map<int, List<double>> _unitView = {};
+
+  int _unitRow(Unit u) {
+    if (_unitView.length > 900) _unitView.clear();
+    final v = _unitView.putIfAbsent(u.id, () => [u.x, u.y, 0]);
+    if (u.working && !u.moving) {
+      final e = g.ents[u.targetId];
+      if (e != null) v[2] = e.y < u.y - 8 ? 1 : 0;
+      v[0] = u.x;
+      v[1] = u.y;
+      return v[2].toInt();
+    }
+    final dx = u.x - v[0], dy = u.y - v[1];
+    if (dx * dx + dy * dy > 6) {
+      if (dy < -dx.abs() * 0.35) {
+        v[2] = 1;
+      } else if (dy > -dx.abs() * 0.15) {
+        v[2] = 0;
+      }
+      v[0] = u.x;
+      v[1] = u.y;
+    }
+    return v[2].toInt();
+  }
+
   bool _drawUnitSprite(Canvas c, Unit u) {
-    final name = Sprites.unitNames[u.kind];
+    var name = Sprites.unitNames[u.kind];
     if (name == null) return false;
+    // köylülerin yarısı kadın
+    if (u.kind == UnitKind.villager && u.id.isOdd && Sprites.unitImg.containsKey('villager2')) {
+      name = 'villager2';
+    }
     final im = Sprites.unitImg[name];
     final inf = unitSpriteInfo[name];
     if (im == null || inf == null) return false;
     final x = u.x, y = u.y;
-    const ppu = Sprites.unitPpu;
+    final human = inf.length > 5;
+    final ppu = human ? Sprites.humanPpu : Sprites.unitPpu;
     final big = isSiege(u.kind) || isCavalry(u.kind) || u.kind == UnitKind.tradeCart;
     if (sel.contains(u.id)) {
       final pulse = 1 + sin(t * 6) * 0.08;
@@ -2860,14 +2891,23 @@ class WorldPainter extends CustomPainter {
           _stroke(const Color(0xFFFFEB3B), 2));
     }
     var fr = 0;
-    if (u.moving) {
+    var row = 0;
+    if (human) {
+      row = _unitRow(u);
+      if (u.moving) {
+        fr = 1 + ((u.walk / (big ? 7.0 : 4.2)).floor() % 8);
+      } else if (u.working) {
+        final rate = u.kind == UnitKind.villager ? 1.15 : 1.0;
+        fr = 9 + (((t * rate + u.id * 0.37) % 1.0) * 5).floor().clamp(0, 4);
+      }
+    } else if (u.moving) {
       fr = 1 + ((u.walk / (big ? 9.0 : 6.0)).floor() % 4);
     } else if (u.working) {
       final rate = u.kind == UnitKind.villager ? 1.6 : 1.2;
       fr = 5 + (((t * rate + u.id * 0.37) % 1.0) * 3).floor().clamp(0, 2);
     }
     final w = inf[0], h = inf[1];
-    final src = Rect.fromLTWH(fr * w, 0, w, h);
+    final src = Rect.fromLTWH(fr * w, row * h, w, h);
     final dst = Rect.fromLTWH(x - inf[2] / ppu, y - inf[3] / ppu, w / ppu, h / ppu);
     c.save();
     if (u.face < 0) {
@@ -2899,7 +2939,7 @@ class WorldPainter extends CustomPainter {
           _stroke(const Color(0x88000000), 0.8));
     }
     c.restore();
-    final top = y - inf[3] / ppu * 0.92;
+    final top = human ? y - (big ? 36.0 : 25.0) : y - inf[3] / ppu * 0.92;
     _hitSparks(c, u, y - 8);
     if (u.hp < u.maxHp && !isAnimal(u.kind)) {
       _bar(c, x, top - 6, big ? 30 : 22, u.hp / u.maxHp, const Color(0xFF66BB6A));

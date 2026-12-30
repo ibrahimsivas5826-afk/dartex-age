@@ -15,6 +15,9 @@ class Sprites {
   /// Birimler: 1 Blender birimi = 17.5 oyun birimi; şeritler 56 px/BU
   static const double unitPpu = 56 / 17.5;
 
+  /// Yeni insan/at şeritleri (2 satır x 14 kare) 68 px/BU
+  static const double humanPpu = 68 / 17.5;
+
   static const Map<UnitKind, String> unitNames = {
     UnitKind.villager: 'villager',
     UnitKind.spearman: 'spearman',

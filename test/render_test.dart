@@ -1035,6 +1035,36 @@ void main() {
         }
         await shot('gemi_yon', g, cx, cy, 1.6, tilt: true);
       }
+      // 7c) yeni insan modelleri: yürüyen, çalışan, savaşan, sırtı dönük
+      {
+        final g = mk(seed: 9);
+        noBots(g);
+        revealAll(g);
+        final h = hearthOf(g, Team.player);
+        g.ents.removeWhere((k, e) => e is ResNode && e.type != ResType.wood && (e.x - h.x).abs() < 420 && (e.y - h.y).abs() < 300);
+        final ks = [UnitKind.villager, UnitKind.villager, UnitKind.spearman, UnitKind.swordsman, UnitKind.archer, UnitKind.skirmisher, UnitKind.guard, UnitKind.priest, UnitKind.scout, UnitKind.horseman];
+        final up = <Unit>[];
+        for (var i = 0; i < ks.length; i++) {
+          final u = g.addUnit(Team.player, ks[i], h.x - 180 + i * 40, h.y + 210)..stance = 3;
+          final d = g.addUnit(Team.enemy, ks[i], h.x - 180 + i * 40, h.y + 90)..stance = 3;
+          g.orderMove(u, u.x, u.y - 200);
+          g.orderMove(d, d.x + 30, d.y + 200);
+          up.add(u);
+        }
+        await shot('insan_dur', g, h.x, h.y + 150, 2.2, tilt: true);
+        run(g, 0.5);
+        await shot('insanlar_yurur', g, h.x, h.y + 150, 2.2, tilt: true);
+        final a = g.addUnit(Team.player, UnitKind.swordsman, h.x - 60, h.y + 330);
+        final b = g.addUnit(Team.enemy, UnitKind.swordsman, h.x - 20, h.y + 330);
+        g.orderAttack(a, b);
+        g.orderAttack(b, a);
+        final c = g.addUnit(Team.player, UnitKind.archer, h.x + 30, h.y + 380);
+        g.orderAttack(c, b);
+        final e = g.addUnit(Team.player, UnitKind.horseman, h.x + 30, h.y + 340);
+        g.orderAttack(e, b);
+        run(g, 0.8);
+        await shot('insan_savas', g, h.x, h.y + 340, 3.0, tilt: true);
+      }
       // 8) botlar yeni şeyleri kullanıyor mu
       for (final d in Difficulty.values) {
         for (final seed in [21, 22, 23]) {
