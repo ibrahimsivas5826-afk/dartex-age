@@ -59,14 +59,37 @@ class Sprites {
     }
   }
 
-  static Future<void> _load() async {
+  static final Set<String> _asked = {};
+
+  static Future<void> _loadUnit(String k) async {
+    if (!_asked.add(k)) return;
+    final inf = unitSpriteInfo[k];
+    if (inf == null) return;
+    final a = await _img('assets/units/$k.webp');
+    final m = inf[4] > 0 ? await _img('assets/units/${k}_m.webp') : null;
+    if (m != null) unitMask[k] = m;
+    if (a != null) unitImg[k] = a;
+  }
+
+  /// Birim resmi; bellekte yoksa yüklemeyi başlatır (o ana dek eski çizim kullanılır)
+  static ui.Image? unit(String k) {
+    final im = unitImg[k];
+    if (im == null && !_asked.contains(k)) _loadUnit(k);
+    return im;
+  }
+
+  /// Testler için: hepsini yükler
+  static Future<void> loadAll() async {
+    await load();
     for (final k in unitSpriteInfo.keys) {
-      final a = await _img('assets/units/$k.webp');
-      if (a != null) unitImg[k] = a;
-      if (unitSpriteInfo[k]![4] > 0) {
-        final m = await _img('assets/units/${k}_m.webp');
-        if (m != null) unitMask[k] = m;
-      }
+      await _loadUnit(k);
+    }
+  }
+
+  static Future<void> _load() async {
+    // birim resimleri büyük: yalnızca oyunda görünenler, ilk görüldüğünde yüklenir
+    for (final k in const ['villager', 'villager2', 'scout', 'sheep', 'spearman']) {
+      await _loadUnit(k);
     }
     for (final k in spriteInfo.keys) {
       try {

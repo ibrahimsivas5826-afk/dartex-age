@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'crash.dart';
 import 'game.dart';
 import 'painters.dart';
 import 'setup.dart';
@@ -92,7 +93,12 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _checkSave();
     _checkUpdate();
+    lastCrash().then((v) {
+      if (mounted) setState(() => _crash = v);
+    });
   }
+
+  String? _crash;
 
   void _checkUpdate() {
     latestBuild().then((v) {
@@ -274,6 +280,7 @@ class _MenuPageState extends State<MenuPage> with WidgetsBindingObserver {
                   ),
                   if (_remote != null && buildNo > 0 && _remote! > buildNo)
                     UpdateBanner(url: apkUrl, version: _remote!, name: '$versionBase.$_remote'),
+                  if (_crash != null) CrashNote(text: 'Dartex Age $versionBase.$buildNo\n$_crash'),
                   const SizedBox(height: 8),
                   Text(buildNo > 0 ? 'Sürüm $versionBase.$buildNo' : '',
                       style: const TextStyle(fontSize: 13, color: Colors.white60)),
@@ -366,6 +373,8 @@ class _GamePageState extends State<GamePage>
 
   double _saveTimer = 0;
 
+  bool _saving = false;
+
   Future<void> _save() async {
     try {
       final f = await saveFile();
@@ -373,7 +382,16 @@ class _GamePageState extends State<GamePage>
         if (await f.exists()) await f.delete();
         return;
       }
-      await f.writeAsString(jsonEncode(game.toJson()));
+      // önce yan dosyaya: yazarken kapanırsa eski kayıt bozulmaz
+      if (_saving) return;
+      _saving = true;
+      try {
+        final tmp = File('${f.path}.yeni');
+        await tmp.writeAsString(jsonEncode(game.toJson()), flush: true);
+        await tmp.rename(f.path);
+      } finally {
+        _saving = false;
+      }
     } catch (_) {}
   }
 

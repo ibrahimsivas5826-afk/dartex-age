@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
         Updater.channel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
+                "crashInfo" -> result.success(try { CrashInfo.last(this) } catch (e: Exception) { null })
                 "updAllowed" -> result.success(Updater.allowed(this))
                 "updAsk" -> {
                     Updater.askPermission(this)

@@ -2692,7 +2692,7 @@ class WorldPainter extends CustomPainter {
 
   bool _shipSprite(Canvas c, Unit u, double bobY) {
     final name = u.kind == UnitKind.warShip ? 'warship' : 'fishship';
-    final im = Sprites.unitImg[name];
+    final im = Sprites.unit(name);
     final inf = unitSpriteInfo[name];
     if (im == null || inf == null) return false;
     if (_shipDir.length > 400) _shipDir.clear();
@@ -2881,10 +2881,10 @@ class WorldPainter extends CustomPainter {
     var name = Sprites.unitNames[u.kind];
     if (name == null) return false;
     // köylülerin yarısı kadın
-    if (u.kind == UnitKind.villager && u.id.isOdd && Sprites.unitImg.containsKey('villager2')) {
+    if (u.kind == UnitKind.villager && u.id.isOdd && Sprites.unit('villager2') != null) {
       name = 'villager2';
     }
-    final im = Sprites.unitImg[name];
+    final im = Sprites.unit(name);
     final inf = unitSpriteInfo[name];
     if (im == null || inf == null) return false;
     final x = u.x, y = u.y;

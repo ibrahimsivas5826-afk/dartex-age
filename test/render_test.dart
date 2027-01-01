@@ -68,7 +68,7 @@ Building hearthOf(Game g, Team t) => g.findBuilding(t, BuildKind.hearth)!;
 void main() {
   testWidgets('ekran goruntuleri ve duvar davranisi', (tester) async {
     await tester.runAsync(() async {
-      await Sprites.load();
+      await Sprites.loadAll();
       log('3B bina resimleri: ${Sprites.img.length}, birim seritleri: ${Sprites.unitImg.length}, maske: ${Sprites.unitMask.length}');
       // ---------------- sahne 1: taş duvar halkası + kapı, çağ 3
       final g = Game(42, Difficulty.orta);
@@ -761,7 +761,7 @@ void main() {
 
   testWidgets('yeni ozellikler', (tester) async {
     await tester.runAsync(() async {
-      await Sprites.load();
+      await Sprites.loadAll();
       Game mk({Civ civ = Civ.steppe, Difficulty d = Difficulty.orta, int seed = 42}) {
         final g = Game(seed, d, civ: civ);
         final f = g.fac[Team.player]!;

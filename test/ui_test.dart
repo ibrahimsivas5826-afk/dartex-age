@@ -57,7 +57,7 @@ void main() {
       Sfx.on = false;
       await t.runAsync(() async {
         await fonts();
-        await Sprites.load();
+        await Sprites.loadAll();
       });
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1;
