@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -69,7 +70,7 @@ class IlkNesilApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFF8D6E3F),
       ),
-      home: const IntroPage(),
+      home: teshis == '' ? const IntroPage() : _Teshis(),
     );
   }
 }
@@ -2247,3 +2248,47 @@ class _GamePageState extends State<GamePage>
   }
 }
 
+
+
+const String teshis = String.fromEnvironment('TESHIS');
+
+class _Teshis extends StatefulWidget {
+  @override
+  State<_Teshis> createState() => _TeshisState();
+}
+
+class _TeshisState extends State<_Teshis> {
+  int n = 0;
+  ui.Image? im;
+  @override
+  void initState() {
+    super.initState();
+    Timer.periodic(const Duration(seconds: 15), (_) =>
+        debugPrint('TESHIS $teshis n=$n rss=${ProcessInfo.currentRss ~/ 1048576}MB'));
+    if (teshis == 'ses') {
+      Sfx.init().then((_) {
+        const l = ['chop', 'mine', 'hammer', 'hit', 'arrow'];
+        Timer.periodic(const Duration(milliseconds: 30), (_) {
+          Sfx.play(l[n % 5]);
+          n++;
+        });
+      });
+    } else {
+      final g = Game(42, Difficulty.zor);
+      Timer.periodic(const Duration(milliseconds: 40), (_) async {
+        final w = (worldW / 20).round(), h = (worldH / 20).round();
+        final c = Completer<ui.Image>();
+        ui.decodeImageFromPixels(Uint8List(w * h * 4), w, h, ui.PixelFormat.rgba8888, c.complete);
+        final x = await c.future;
+        im?.dispose();
+        im = x;
+        n++;
+        if (mounted) setState(() {});
+        g.hashCode;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(child: RawImage(image: im?.clone(), width: 300));
+}
