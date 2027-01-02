@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {gpu: swiftshader_indirect, api: 30, mod: ses}
-          - {gpu: swiftshader_indirect, api: 30, mod: sis}
+          - {gpu: swiftshader_indirect, api: 34, mod: ses}
     steps:
       - uses: actions/checkout@v4
       - name: KVM

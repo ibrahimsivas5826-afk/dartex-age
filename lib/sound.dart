@@ -1,11 +1,10 @@
-import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart';
 
-/// Oyun sesleri ve müzik.
+/// Oyun sesleri ve müzik. Sesleri Android tarafı çalar (android_extra/Sounds.kt).
 class Sfx {
   static bool on = true;
-  static final Map<String, AudioPool> _pools = {};
+  static const _ch = MethodChannel('dartex/native');
   static final Map<String, double> _last = {};
-  static AudioPlayer? _music;
   static bool _ready = false;
 
   static const List<String> names = [
@@ -49,23 +48,13 @@ class Sfx {
   static Future<void> init() async {
     if (_ready) return;
     _ready = true;
+    await _call('sndInit', {'names': names});
+  }
+
+  static Future<void> _call(String m, Map<String, Object> a) async {
     try {
-      await AudioPlayer.global.setAudioContext(AudioContext(
-        android: const AudioContextAndroid(
-          audioFocus: AndroidAudioFocus.none,
-          usageType: AndroidUsageType.game,
-          contentType: AndroidContentType.sonification,
-        ),
-      ));
+      await _ch.invokeMethod<void>(m, a);
     } catch (_) {}
-    for (final n in names) {
-      try {
-        _pools[n] = await AudioPool.create(
-          source: AssetSource('sounds/$n.wav'),
-          maxPlayers: 3,
-        );
-      } catch (_) {}
-    }
   }
 
   static void play(String n) {
@@ -75,25 +64,15 @@ class Sfx {
     final gap = fast.contains(n) ? 0.13 : 0.5;
     if (now - (_last[n] ?? 0) < gap) return;
     _last[n] = now;
-    final p = _pools[n];
-    if (p == null) return;
-    p.start(volume: _vol[n] ?? 0.6).catchError((_) => () async {});
+    _call('sndPlay', {'name': n, 'vol': _vol[n] ?? 0.6});
   }
 
   static Future<void> startMusic() async {
     if (!on) return;
-    try {
-      _music ??= AudioPlayer();
-      await _music!.setReleaseMode(ReleaseMode.loop);
-      await _music!.play(AssetSource('sounds/music.ogg'), volume: 0.3);
-    } catch (_) {}
+    await _call('sndMusic', {'on': true});
   }
 
-  static Future<void> stopMusic() async {
-    try {
-      await _music?.stop();
-    } catch (_) {}
-  }
+  static Future<void> stopMusic() => _call('sndMusic', {'on': false});
 
   static Future<void> toggle() async {
     on = !on;

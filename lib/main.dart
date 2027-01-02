@@ -2268,6 +2268,11 @@ class _TeshisState extends State<_Teshis> {
     if (teshis == 'ses') {
       Sfx.init().then((_) {
         const l = ['chop', 'mine', 'hammer', 'hit', 'arrow'];
+        Sfx.startMusic();
+        Timer.periodic(const Duration(seconds: 7), (_) async {
+          await Sfx.stopMusic();
+          await Sfx.startMusic();
+        });
         Timer.periodic(const Duration(milliseconds: 30), (_) {
           Sfx.play(l[n % 5]);
           n++;
