@@ -7,15 +7,48 @@ on:
 jobs:
   teshis:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {gpu: swiftshader_indirect, api: 30, mod: ses}
+          - {gpu: swiftshader_indirect, api: 30, mod: sis}
     steps:
-      - name: Son APK'yi incele
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v4
+      - name: KVM
         run: |
-          gh release download son-surum -R ${{ github.repository }} -p dartex-age.apk -D .
-          ls -la dartex-age.apk
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BT/apksigner verify --verbose --print-certs dartex-age.apk | head -20
-          $BT/aapt dump badging dartex-age.apk | head -5
-          $BT/aapt dump badging dartex-age.apk | grep -i "sdkVersion\|native-code"
-          unzip -l dartex-age.apk | grep -i "mipmap\|AndroidManifest" | head
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Teshis APK
+        run: |
+          flutter create --platforms=android --org com.dartex --project-name ilk_nesil "$RUNNER_TEMP/tmpapp"
+          cp -r "$RUNNER_TEMP/tmpapp/android" ./android
+          python3 tools/patch_android.py
+          flutter build apk --release --target-platform android-x64 --dart-define=TESHIS=${{ matrix.mod }}
+          cp build/app/outputs/flutter-apk/app-release.apk app.apk; pip install pillow
+      - name: Sanal telefon
+        run: |
+          export PATH=$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME
+          IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "emulator" "platform-tools" "$IMG" >/dev/null
+          echo no | avdmanager create avd -n t -k "$IMG" --device "pixel_6" --force
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -gpu ${{ matrix.gpu }} -memory 4096 -cores 4 -no-snapshot > emu.log 2>&1 &
+          sleep 20; cat emu.log | tail -20; emulator -list-avds
+          timeout 150 adb wait-for-device || { cat emu.log; exit 1; }
+          for i in $(seq 90); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 4; done
+          sleep 15
+          adb logcat -v time '*:E' DEBUG:V ActivityManager:I flutter:V > live.txt & 
+          timeout 840 bash tools/teshis.sh || true
+          echo '==== CANLI'; grep -v 'SHOT' live.txt | grep -E 'FATAL|DEBUG|Fatal|died|flutter|lowmem|ilk_nesil|OutOfMem' | tail -120
+          tail -5 emu.log
