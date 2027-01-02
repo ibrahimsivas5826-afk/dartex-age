@@ -11,6 +11,18 @@ class MainActivity : FlutterActivity() {
         Updater.channel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
+                "sndInit" -> {
+                    Sounds.init(applicationContext, call.argument<List<String>>("names") ?: listOf())
+                    result.success(true)
+                }
+                "sndPlay" -> {
+                    Sounds.play(call.argument<String>("name") ?: "", (call.argument<Double>("vol") ?: 0.6).toFloat())
+                    result.success(true)
+                }
+                "sndMusic" -> {
+                    if (call.argument<Boolean>("on") == true) Sounds.startMusic(applicationContext, 0.3f) else Sounds.stopMusic()
+                    result.success(true)
+                }
                 "crashInfo" -> result.success(try { CrashInfo.last(this) } catch (e: Exception) { null })
                 "updAllowed" -> result.success(Updater.allowed(this))
                 "updAsk" -> {
